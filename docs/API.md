@@ -4,7 +4,7 @@ HTTP API for instant crypto-to-NGN conversion (zero crypto custody) and NGN bank
 
 - Base URL (local): `http://localhost:8080`
 - JSON request bodies use `Content-Type: application/json`
-- Every HTTP response uses the envelope `{ status, message, data, errors }`
+- Every HTTP response uses the envelope `{ status, message, data }`
 - Every response includes an `x-request-id` header
 - CORS is permissive (`Access-Control-Allow-Origin: *`)
 - Primary IDs are 32-character lowercase hex UUIDs with no hyphens
@@ -49,7 +49,7 @@ curl -s -X POST http://localhost:8080/api/v1/webhooks/crypto-deposit \
 
 ## Response envelope
 
-Every endpoint, including `/health`, `/ready`, auth, KYC, dashboard, deposits, payouts, and webhooks, returns the same four fields:
+Every endpoint, including `/health`, `/ready`, auth, KYC, dashboard, deposits, payouts, and webhooks, returns exactly these three fields:
 
 ```json
 {
@@ -58,64 +58,52 @@ Every endpoint, including `/health`, `/ready`, auth, KYC, dashboard, deposits, p
   "data": {
     "status": "ok",
     "service": "crypto-ngn-backend"
-  },
-  "errors": null
+  }
 }
 ```
 
 | Field | Success (2xx) | Error |
 | --- | --- | --- |
 | `status` | `true` | `false` |
-| `message` | Human-readable summary | Human-readable summary |
+| `message` | Success summary | Exact error or validation error message |
 | `data` | Payload object | `null` |
-| `errors` | `null` | Field-keyed map or `{ "code": ["ERROR_CODE"] }` |
 
 ### Field validation errors
 
-Invalid or missing JSON fields, query parameters, email, phone, 11-digit BVN, positive `amount_kobo`, `bank_code`, and 10-digit `account_number` return HTTP `422` with `message` set to `"Validation failed"`:
+Invalid or missing JSON fields, query parameters, email, phone, 11-digit BVN, positive `amount_kobo`, `bank_code`, and 10-digit `account_number` return HTTP `422`. `message` is the exact validation error:
 
 ```json
 {
   "status": false,
-  "message": "Validation failed",
-  "data": null,
-  "errors": {
-    "email": ["invalid email address"],
-    "phone": ["invalid phone number (expected 10-16 characters, e.g. +2348012345678)"]
-  }
+  "message": "invalid email address",
+  "data": null
 }
 ```
 
-Missing JSON fields use the same envelope, for example `{ "phone": ["missing field `phone`"] }`.
+A missing JSON field uses the same envelope, for example `"missing field \`phone\`"`. When more than one field fails, `message` joins the field errors, for example `"email: invalid email address; phone: invalid phone number (expected 10-16 characters, e.g. +2348012345678)"`.
 
 ### Domain errors
 
-Domain errors keep their original HTTP status and put the machine code in `errors.code`:
+Domain errors keep their original HTTP status. `message` is the exact error text:
 
 ```json
 {
   "status": false,
   "message": "complete BVN verification before generating crypto deposit addresses",
-  "data": null,
-  "errors": {
-    "code": ["KYC_REQUIRED"]
-  }
+  "data": null
 }
 ```
 
-| HTTP | `errors.code[0]` | Typical cause |
-| --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | Bad OTP, unsupported asset, missing idempotency key, unknown bank, invalid webhook payload |
-| 401 | `UNAUTHORIZED` | Missing/invalid JWT, missing/invalid webhook signature |
-| 403 | `FORBIDDEN` | Phone/email not verified, accessing another user's payout, dev endpoints disabled |
-| 403 | `KYC_REQUIRED` | BVN KYC required before deposit addresses or payouts |
-| 404 | `NOT_FOUND` | Unknown user, KYC profile, payout, BVN, bank account, or deposit address |
-| 409 | `CONFLICT` | Duplicate email/phone, BVN already linked, illegal payout status transition |
-| 422 | `VALIDATION_ERROR` | Field-level or JSON/query extraction failure (`message` is `Validation failed`) |
-| 422 | `INSUFFICIENT_FUNDS` | NGN balance too low for the payout |
-| 502 | `PROVIDER_ERROR` | External provider failure (message is prefixed with `external provider error:`) |
-| 500 | `DATABASE_ERROR` | Database failure. Message is always `an internal database error occurred` |
-| 500 | `INTERNAL_ERROR` | Unexpected server failure. Message is always `an internal error occurred` |
+| HTTP | Typical `message` |
+| --- | --- |
+| 400 | Bad OTP, unsupported asset, missing idempotency key, unknown bank, invalid webhook payload |
+| 401 | Missing/invalid JWT, missing/invalid webhook signature |
+| 403 | Phone/email not verified, accessing another user's payout, KYC required, dev endpoints disabled |
+| 404 | Unknown user, KYC profile, payout, BVN, bank account, or deposit address |
+| 409 | Duplicate email/phone, BVN already linked, illegal payout status transition |
+| 422 | Field-level or JSON/query extraction failure, or insufficient NGN balance |
+| 502 | External provider failure (message is prefixed with `external provider error:`) |
+| 500 | Database failure (`an internal database error occurred`) or unexpected server failure (`an internal error occurred`) |
 
 ---
 
@@ -172,8 +160,7 @@ Liveness probe. Does not check the database.
   "data": {
     "status": "ok",
     "service": "crypto-ngn-backend"
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -190,12 +177,11 @@ Readiness probe. Runs `SELECT 1` against the database.
   "data": {
     "status": "ready",
     "service": "crypto-ngn-backend"
-  },
-  "errors": null
+  }
 }
 ```
 
-**Errors:** `500 DATABASE_ERROR` if the database is unreachable.
+**Errors:** `500` if the database is unreachable.
 
 ---
 
@@ -254,15 +240,14 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
       "updated_at": "2026-12-24T21:29:28.318194647Z"
     },
     "message": "Verification OTPs sent to email and phone number"
-  },
-  "errors": null
+  }
 }
 ```
 
 **Errors**
 
-- `422 VALIDATION_ERROR` — field errors such as `"invalid email address"` or `"invalid phone number (expected 10-16 characters, e.g. +2348012345678)"`
-- `409 CONFLICT` — `"a user with that email or phone number already exists"`
+- `422` — field errors such as `"invalid email address"` or `"invalid phone number (expected 10-16 characters, e.g. +2348012345678)"`
+- `409` — `"a user with that email or phone number already exists"`
 
 ### `POST /api/v1/auth/verify-email`
 
@@ -302,15 +287,14 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
       "updated_at": "2026-12-24T21:29:34.510931242Z"
     },
     "access_token": null
-  },
-  "errors": null
+  }
 }
 ```
 
 **Errors**
 
-- `400 VALIDATION_ERROR` — `"invalid OTP code"`, `"OTP code has expired"`, `"no active OTP found; please request a new code"`, `"too many invalid OTP attempts; please request a new code"`
-- `404 NOT_FOUND` — `"user not found"`
+- `400` — `"invalid OTP code"`, `"OTP code has expired"`, `"no active OTP found; please request a new code"`, `"too many invalid OTP attempts; please request a new code"`
+- `404` — `"user not found"`
 
 ### `POST /api/v1/auth/verify-phone`
 
@@ -350,8 +334,7 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
       "updated_at": "2026-12-24T21:29:34.548705720Z"
     },
     "access_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.example.signature"
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -389,15 +372,14 @@ Use `access_token` as `Authorization: Bearer <token>` on later calls.
   "message": "OTP resent successfully",
   "data": {
     "message": "OTP resent successfully"
-  },
-  "errors": null
+  }
 }
 ```
 
 **Errors**
 
-- `422 VALIDATION_ERROR` — `"email is required for email_verification"` or `"phone is required for phone_verification"`
-- `404 NOT_FOUND` — `"user not found"`
+- `422` — `"email is required for email_verification"` or `"phone is required for phone_verification"`
+- `404` — `"user not found"`
 
 ---
 
@@ -407,9 +389,9 @@ Protected routes require `Authorization: Bearer <token>`.
 
 Common auth errors:
 
-- `401 UNAUTHORIZED` — `"missing Authorization header"`
-- `401 UNAUTHORIZED` — `"Authorization header must use Bearer scheme"`
-- `401 UNAUTHORIZED` — `"invalid or expired access token"`
+- `401` — `"missing Authorization header"`
+- `401` — `"Authorization header must use Bearer scheme"`
+- `401` — `"invalid or expired access token"`
 
 ### `POST /api/v1/kyc/bvn`
 
@@ -449,17 +431,16 @@ Mock provider: any valid 11-digit BVN except `00000000000` succeeds. Persona is 
       "provider_reference": "mock_bvn_9e6b8ea4fa08",
       "verified_at": "2026-12-24T21:29:34.741997612Z"
     }
-  },
-  "errors": null
+  }
 }
 ```
 
 **Errors**
 
-- `422 VALIDATION_ERROR` — `"BVN must be exactly 11 numeric digits"`
-- `403 FORBIDDEN` — `"email and phone must be verified before submitting BVN"`
-- `404 NOT_FOUND` — `"BVN record not found at identity provider"` (mock BVN `00000000000`)
-- `409 CONFLICT` — `"this BVN is already linked to another account"`
+- `422` — `"BVN must be exactly 11 numeric digits"`
+- `403` — `"email and phone must be verified before submitting BVN"`
+- `404` — `"BVN record not found at identity provider"` (mock BVN `00000000000`)
+- `409` — `"this BVN is already linked to another account"`
 
 ### `GET /api/v1/kyc/profile`
 
@@ -467,7 +448,7 @@ Mock provider: any valid 11-digit BVN except `00000000000` succeeds. Persona is 
 
 **Response `200`:** same shape as BVN submission.
 
-**Errors:** `404 NOT_FOUND` — `"KYC profile not found; submit BVN first"`
+**Errors:** `404` — `"KYC profile not found; submit BVN first"`
 
 ---
 
@@ -529,8 +510,7 @@ Mock provider: any valid 11-digit BVN except `00000000000` succeeds. Persona is 
       }
     ],
     "recent_transactions": []
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -613,8 +593,7 @@ Supported mock pairs: `USDT/TRC20`, `USDT/ERC20`, `USDC/SOL`, `BTC/BITCOIN`, `ET
         "rate_ngn_per_unit": "310000.00"
       }
     ]
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -638,8 +617,7 @@ Example: `/api/v1/deposits/quote?asset=USDT&network=TRC20&amount=100.00`
     "estimated_ngn_kobo": 15800000,
     "estimated_ngn": "158000.00",
     "expires_at": "2026-12-24T21:31:28.542549636Z"
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -647,8 +625,8 @@ Quotes expire after 120 seconds in the mock provider.
 
 **Errors**
 
-- `400 VALIDATION_ERROR` — `"unsupported crypto asset/network pair: DOGE on DOGE"`
-- `400 VALIDATION_ERROR` — `"crypto_amount must be a positive decimal"` and related amount-format messages
+- `400` — `"unsupported crypto asset/network pair: DOGE on DOGE"`
+- `400` — `"crypto_amount must be a positive decimal"` and related amount-format messages
 
 ### `POST /api/v1/deposits/addresses`
 
@@ -680,15 +658,14 @@ Requires KYC. Returns the existing address for the same user/asset/network if on
     "memo": null,
     "provider_reference": "mock_addr_de0f01594549",
     "created_at": "2026-12-24T21:29:34.847189063Z"
-  },
-  "errors": null
+  }
 }
 ```
 
 **Errors**
 
-- `403 KYC_REQUIRED` — `"complete BVN verification before generating crypto deposit addresses"`
-- `400 VALIDATION_ERROR` — unsupported asset/network pair
+- `403` — `"complete BVN verification before generating crypto deposit addresses"`
+- `400` — unsupported asset/network pair
 
 ### `GET /api/v1/deposits/addresses`
 
@@ -713,8 +690,7 @@ Requires KYC. Returns the existing address for the same user/asset/network if on
         "created_at": "2026-12-24T21:29:34.847189063Z"
       }
     ]
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -749,8 +725,7 @@ Returns up to 50 converted deposits, newest first.
         "created_at": "2026-12-24T21:29:43.443407301Z"
       }
     ]
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -799,8 +774,7 @@ Provider callback. Verifies `X-Webhook-Signature` with `CRYPTO_WEBHOOK_SECRET`, 
       "created_at": "2026-12-24T21:29:43.443407301Z"
     },
     "idempotent_replay": false
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -808,10 +782,10 @@ A replay of the same `provider_event_id` returns the same deposit with `"idempot
 
 **Errors**
 
-- `401 UNAUTHORIZED` — `"missing x-webhook-signature header"`
-- `401 UNAUTHORIZED` — `"invalid webhook signature"` or `"invalid webhook signature encoding"`
-- `400 VALIDATION_ERROR` — `"invalid crypto webhook payload: ..."` or asset/network mismatch
-- `404 NOT_FOUND` — `"unknown deposit address: ..."`
+- `401` — `"missing x-webhook-signature header"`
+- `401` — `"invalid webhook signature"` or `"invalid webhook signature encoding"`
+- `400` — `"invalid crypto webhook payload: ..."` or asset/network mismatch
+- `404` — `"unknown deposit address: ..."`
 
 ### `POST /api/v1/dev/simulate-deposit`
 
@@ -856,15 +830,14 @@ Development helper. Creates a deposit address if needed and credits NGN immediat
       "created_at": "2026-12-24T21:29:43.529855984Z"
     },
     "idempotent_replay": false
-  },
-  "errors": null
+  }
 }
 ```
 
 **Errors**
 
-- `403 FORBIDDEN` — `"dev simulation endpoints are disabled"`
-- `403 KYC_REQUIRED` — same KYC gate as address generation
+- `403` — `"dev simulation endpoints are disabled"`
+- `403` — same KYC gate as address generation
 
 ---
 
@@ -928,8 +901,7 @@ Payout status values: `pending`, `processing`, `settled`, `failed_reversed`. A s
         "name": "Moniepoint Microfinance Bank"
       }
     ]
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -957,16 +929,15 @@ Payout status values: `pending`, `processing`, `settled`, `failed_reversed`. A s
     "bank_name": "Guaranty Trust Bank (GTBank)",
     "account_number": "0123456789",
     "account_name": "CHIDINMA GRACE OKAFOR"
-  },
-  "errors": null
+  }
 }
 ```
 
 **Errors**
 
-- `422 VALIDATION_ERROR` — `"account_number must be exactly 10 numeric digits"` or `"bank_code must be 3 to 6 numeric digits"`
-- `400 VALIDATION_ERROR` — `"unknown bank_code: 000"`
-- `404 NOT_FOUND` — `"bank account could not be resolved"` (mock account `0000000000`)
+- `422` — `"account_number must be exactly 10 numeric digits"` or `"bank_code must be 3 to 6 numeric digits"`
+- `400` — `"unknown bank_code: 000"`
+- `404` — `"bank account could not be resolved"` (mock account `0000000000`)
 
 ### `POST /api/v1/payouts`
 
@@ -1017,8 +988,7 @@ Debits the user's NGN ledger and starts a bank transfer. Requires KYC. Minimum a
       "updated_at": "2026-12-24T21:29:43.682246455Z"
     },
     "idempotent_replay": false
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -1026,13 +996,13 @@ Debits the user's NGN ledger and starts a bank transfer. Requires KYC. Minimum a
 
 **Errors**
 
-- `400 VALIDATION_ERROR` — `"provide an Idempotency-Key header or idempotency_key field"`
-- `400 VALIDATION_ERROR` — `"idempotency_key is required"`
-- `400 VALIDATION_ERROR` — `"minimum payout amount is 100 kobo (1.00 NGN)"`
-- `403 KYC_REQUIRED` — `"complete BVN verification before initiating NGN bank payouts"`
-- `409 CONFLICT` — `"idempotency_key already used by another user"`
-- `422 INSUFFICIENT_FUNDS` — `"insufficient NGN balance for this payout"`
-- `502 PROVIDER_ERROR` — transfer initiation failed after debit; the payout is reversed
+- `400` — `"provide an Idempotency-Key header or idempotency_key field"`
+- `400` — `"idempotency_key is required"`
+- `400` — `"minimum payout amount is 100 kobo (1.00 NGN)"`
+- `403` — `"complete BVN verification before initiating NGN bank payouts"`
+- `409` — `"idempotency_key already used by another user"`
+- `422` — `"insufficient NGN balance for this payout"`
+- `502` — transfer initiation failed after debit; the payout is reversed
 
 ### `GET /api/v1/payouts`
 
@@ -1068,8 +1038,7 @@ Returns up to 50 payouts for the authenticated user, newest first.
         "updated_at": "2026-12-24T21:29:43.955511824Z"
       }
     ]
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -1081,8 +1050,8 @@ Returns up to 50 payouts for the authenticated user, newest first.
 
 **Errors**
 
-- `404 NOT_FOUND` — `"payout not found"`
-- `403 FORBIDDEN` — `"you do not have access to this payout"`
+- `404` — `"payout not found"`
+- `403` — `"you do not have access to this payout"`
 
 ### `POST /api/v1/webhooks/bank-payout`
 
@@ -1128,8 +1097,7 @@ Provider callback. Verifies `X-Webhook-Signature` with `PAYOUT_WEBHOOK_SECRET`.
     "reversal_ledger_tx_id": null,
     "created_at": "2026-12-24T21:29:43.681582155Z",
     "updated_at": "2026-12-24T21:29:43.955511824Z"
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -1168,8 +1136,7 @@ Provider callback. Verifies `X-Webhook-Signature` with `PAYOUT_WEBHOOK_SECRET`.
     "reversal_ledger_tx_id": "15dc2ff53ea54ecf97e4475f5885e857",
     "created_at": "2026-12-24T21:29:43.999193404Z",
     "updated_at": "2026-12-24T21:29:44.058912332Z"
-  },
-  "errors": null
+  }
 }
 ```
 
@@ -1177,10 +1144,10 @@ If `failure_reason` is omitted on a failed webhook, the server uses `"bank trans
 
 **Errors**
 
-- `401 UNAUTHORIZED` — missing or invalid signature
-- `400 VALIDATION_ERROR` — `"invalid payout webhook payload: ..."`
-- `404 NOT_FOUND` — `"payout not found for provider_reference: ..."`
-- `409 CONFLICT` — `"cannot settle a payout that was already failed and reversed"` or `"cannot fail a payout that is already settled"`
+- `401` — missing or invalid signature
+- `400` — `"invalid payout webhook payload: ..."`
+- `404` — `"payout not found for provider_reference: ..."`
+- `409` — `"cannot settle a payout that was already failed and reversed"` or `"cannot fail a payout that is already settled"`
 
 ---
 

@@ -3,7 +3,6 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use serde_json::json;
 
 use crate::api::response::ApiResponse;
 
@@ -12,8 +11,8 @@ pub enum AppError {
     #[error("{0}")]
     Validation(String),
 
-    #[error("Validation failed")]
-    FieldValidation(serde_json::Value),
+    #[error("{0}")]
+    FieldValidation(String),
 
     #[error("{0}")]
     Unauthorized(String),
@@ -63,27 +62,20 @@ impl AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let (status, code) = self.status_and_code();
-        let (message, errors) = match &self {
-            Self::FieldValidation(errors) => ("Validation failed".to_string(), errors.clone()),
+        let (status, _) = self.status_and_code();
+        let message = match &self {
             Self::Database(err) => {
                 tracing::error!(error = %err, "database error");
-                (
-                    "an internal database error occurred".to_string(),
-                    json!({ "code": [code] }),
-                )
+                "an internal database error occurred".to_string()
             }
             Self::Internal(msg) => {
                 tracing::error!(error = %msg, "internal error");
-                (
-                    "an internal error occurred".to_string(),
-                    json!({ "code": [code] }),
-                )
+                "an internal error occurred".to_string()
             }
-            other => (other.to_string(), json!({ "code": [code] })),
+            other => other.to_string(),
         };
 
-        (status, Json(ApiResponse::<()>::error(message, errors))).into_response()
+        (status, Json(ApiResponse::<()>::error(message))).into_response()
     }
 }
 

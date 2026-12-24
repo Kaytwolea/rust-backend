@@ -30,7 +30,7 @@ src/
 ├── main.rs               # Entrypoint, tracing, server boot
 ├── lib.rs                # AppState wiring & router export
 ├── config.rs             # Environment configuration
-├── error.rs              # Global API envelope { status, message, data, errors }
+├── error.rs              # Global API envelope { status, message, data }
 ├── domain/               # Money (Kobo), User/KYC, Ledger, Crypto, Payout domain types
 ├── providers/
 │   ├── traits.rs         # Provider contracts (Email, SMS, BVN, CryptoOffRamp, BankPayout, Cache)
@@ -43,7 +43,7 @@ src/
 └── api/
     ├── dto/              # Request/response DTOs grouped by auth, kyc, dashboard, deposits, payouts
     ├── response.rs       # Standard ApiResponse envelope
-    ├── validation.rs     # Field-level validators and field-keyed error maps
+    ├── validation.rs     # Field-level validators
     ├── extract.rs        # JSON/query extractors that return 422 envelopes
     └── routes/           # Axum handlers grouped by the same domains
 docs/
@@ -203,12 +203,11 @@ Expected health body:
 {
   "status": true,
   "message": "Service is healthy",
-  "data": { "status": "ok", "service": "crypto-ngn-backend" },
-  "errors": null
+  "data": { "status": "ok", "service": "crypto-ngn-backend" }
 }
 ```
 
-`/ready` returns `data.status` `"ready"` when SQLite is reachable. Every endpoint uses the same `{ status, message, data, errors }` envelope.
+`/ready` returns `data.status` `"ready"` when SQLite is reachable. Every endpoint uses the same `{ status, message, data }` envelope.
 
 ### 7. Run tests
 

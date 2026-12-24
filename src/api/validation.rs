@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
 
-use serde_json::{json, Value};
-
 use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Default, Clone)]
@@ -25,12 +23,26 @@ impl FieldErrors {
         self.fields.is_empty()
     }
 
-    pub fn into_json(self) -> Value {
-        json!(self.fields)
+    pub fn into_message(self) -> String {
+        let mut parts = Vec::new();
+        for (field, messages) in self.fields {
+            for message in messages {
+                parts.push((field.clone(), message));
+            }
+        }
+        match parts.as_slice() {
+            [] => "Validation failed".to_string(),
+            [(_, message)] => message.clone(),
+            _ => parts
+                .into_iter()
+                .map(|(field, message)| format!("{field}: {message}"))
+                .collect::<Vec<_>>()
+                .join("; "),
+        }
     }
 
     pub fn into_error(self) -> AppError {
-        AppError::FieldValidation(self.into_json())
+        AppError::FieldValidation(self.into_message())
     }
 }
 
@@ -145,13 +157,11 @@ pub fn field_error(field: &str, message: impl Into<String>) -> AppError {
     errors.into_error()
 }
 
-pub fn errors_from_serde_message(message: &str) -> Value {
+pub fn message_from_serde(message: &str) -> String {
     if let Some(field) = extract_missing_field(message) {
-        json!({ field.clone(): [format!("missing field `{field}`")] })
-    } else if let Some(field) = extract_invalid_field(message) {
-        json!({ field: [message] })
+        format!("missing field `{field}`")
     } else {
-        json!({ "body": [message] })
+        message.to_string()
     }
 }
 
@@ -161,31 +171,4 @@ fn extract_missing_field(message: &str) -> Option<String> {
     let rest = &message[start..];
     let end = rest.find('`')?;
     Some(rest[..end].to_string())
-}
-
-fn extract_invalid_field(message: &str) -> Option<String> {
-    // serde_json path errors often look like: `invalid type: ..., expected ... at line ...`
-    // Axum may include the field name in `Failed to deserialize ... field`.
-    for field in [
-        "email",
-        "phone",
-        "code",
-        "purpose",
-        "bvn",
-        "asset",
-        "network",
-        "amount",
-        "crypto_amount",
-        "bank_code",
-        "account_number",
-        "amount_kobo",
-        "narration",
-        "idempotency_key",
-        "provider_event_id",
-    ] {
-        if message.contains(field) {
-            return Some(field.to_string());
-        }
-    }
-    None
 }

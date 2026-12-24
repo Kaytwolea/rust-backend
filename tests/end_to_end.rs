@@ -65,11 +65,22 @@ fn assert_hyphenless_id(value: &Value) {
     );
 }
 
+fn assert_envelope_keys(body: &Value) {
+    let object = body.as_object().expect("response should be a JSON object");
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        ["data", "message", "status"],
+        "unexpected envelope: {body}"
+    );
+}
+
 fn assert_success_envelope(body: &Value) {
+    assert_envelope_keys(body);
     assert_eq!(body["status"], true, "expected success envelope: {body}");
     assert!(body["message"].as_str().is_some());
     assert!(body.get("data").is_some());
-    assert!(body["errors"].is_null());
 }
 
 fn data(body: &Value) -> &Value {
@@ -78,10 +89,10 @@ fn data(body: &Value) -> &Value {
 }
 
 fn assert_error_envelope(body: &Value) {
+    assert_envelope_keys(body);
     assert_eq!(body["status"], false, "expected error envelope: {body}");
     assert!(body["message"].as_str().is_some());
     assert!(body["data"].is_null());
-    assert!(body["errors"].is_object());
 }
 
 #[tokio::test]
@@ -193,7 +204,10 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_error_envelope(&kyc_err);
-    assert_eq!(kyc_err["errors"]["code"][0], "KYC_REQUIRED");
+    assert_eq!(
+        kyc_err["message"],
+        "complete BVN verification before generating crypto deposit addresses"
+    );
 
     // 5. Submit BVN -> retrieve mocked KYC details
     let (status, bvn_body) = send_json(
@@ -313,7 +327,7 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_error_envelope(&bad_sig_body);
-    assert_eq!(bad_sig_body["errors"]["code"][0], "UNAUTHORIZED");
+    assert_eq!(bad_sig_body["message"], "invalid webhook signature");
 
     // 9. Send properly signed incoming crypto deposit webhook -> instant NGN credit
     let valid_sig = compute_hmac_sha256_hex(&state.config.crypto_webhook_secret, &raw_bytes);
@@ -468,7 +482,10 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_error_envelope(&insuff_body);
-    assert_eq!(insuff_body["errors"]["code"][0], "INSUFFICIENT_FUNDS");
+    assert_eq!(
+        insuff_body["message"],
+        "insufficient NGN balance for this payout"
+    );
 
     // 15. Settle payout 1 via signed webhook
     let settle_event = json!({
@@ -690,7 +707,7 @@ async fn dev_simulate_deposit_endpoint_works() {
 }
 
 #[tokio::test]
-async fn validation_errors_use_field_keyed_envelope() {
+async fn validation_errors_use_message_envelope() {
     let (app, state) = setup_test_app().await;
     let notifications = state.providers.mock_notifications.clone().unwrap();
 
@@ -705,8 +722,7 @@ async fn validation_errors_use_field_keyed_envelope() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_error_envelope(&missing);
-    assert_eq!(missing["message"], "Validation failed");
-    assert!(!missing["errors"]["phone"].as_array().unwrap().is_empty());
+    assert_eq!(missing["message"], "missing field `phone`");
 
     let (status, invalid) = send_json(
         &app,
@@ -719,9 +735,9 @@ async fn validation_errors_use_field_keyed_envelope() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_error_envelope(&invalid);
-    assert_eq!(invalid["message"], "Validation failed");
-    assert!(!invalid["errors"]["email"].as_array().unwrap().is_empty());
-    assert!(!invalid["errors"]["phone"].as_array().unwrap().is_empty());
+    let invalid_message = invalid["message"].as_str().unwrap();
+    assert!(invalid_message.contains("invalid email address"));
+    assert!(invalid_message.contains("invalid phone number"));
 
     let (status, quote_err) = send_json(
         &app,
@@ -734,8 +750,10 @@ async fn validation_errors_use_field_keyed_envelope() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_error_envelope(&quote_err);
-    assert_eq!(quote_err["message"], "Validation failed");
-    assert!(!quote_err["errors"]["query"].as_array().unwrap().is_empty());
+    assert!(quote_err["message"]
+        .as_str()
+        .unwrap()
+        .contains("missing field"));
 
     let email = "validate@example.com";
     let phone = "+2348011112233";
@@ -779,8 +797,7 @@ async fn validation_errors_use_field_keyed_envelope() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_error_envelope(&bvn_err);
-    assert_eq!(bvn_err["message"], "Validation failed");
-    assert!(!bvn_err["errors"]["bvn"].as_array().unwrap().is_empty());
+    assert_eq!(bvn_err["message"], "BVN must be exactly 11 numeric digits");
 
     send_json(
         &app,
@@ -807,17 +824,8 @@ async fn validation_errors_use_field_keyed_envelope() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_error_envelope(&payout_err);
-    assert_eq!(payout_err["message"], "Validation failed");
-    assert!(!payout_err["errors"]["bank_code"]
-        .as_array()
-        .unwrap()
-        .is_empty());
-    assert!(!payout_err["errors"]["account_number"]
-        .as_array()
-        .unwrap()
-        .is_empty());
-    assert!(!payout_err["errors"]["amount_kobo"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    let payout_message = payout_err["message"].as_str().unwrap();
+    assert!(payout_message.contains("bank_code must be 3 to 6 numeric digits"));
+    assert!(payout_message.contains("account_number must be exactly 10 numeric digits"));
+    assert!(payout_message.contains("amount_kobo must be greater than zero"));
 }

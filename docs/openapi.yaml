@@ -5,10 +5,9 @@ info:
   description: |
     Instant crypto-to-NGN conversion with zero crypto custody, plus NGN bank payouts.
 
-    Every HTTP response uses `{ status, message, data, errors }`.
-    Success responses set `status: true`, put the payload in `data`, and set `errors: null`.
-    Field validation failures return 422 with `message: Validation failed` and a field-keyed `errors` map.
-    Domain errors keep their HTTP status and set `errors: { code: [ERROR_CODE] }`.
+    Every HTTP response uses `{ status, message, data }`.
+    Success responses set `status: true` and put the payload in `data`.
+    Error responses set `status: false`, put the exact error or validation error in `message`, and set `data: null`.
     Primary IDs are 32-character lowercase hex UUIDs with no hyphens.
     OTP codes are encrypted with AES-256-GCM and stored in the cache with a TTL.
     Import this file into Postman, Insomnia, or Swagger UI.
@@ -59,7 +58,6 @@ paths:
                 data:
                   status: ok
                   service: crypto-ngn-backend
-                errors: null
   /ready:
     get:
       tags:
@@ -88,7 +86,6 @@ paths:
                 data:
                   status: ready
                   service: crypto-ngn-backend
-                errors: null
         "500":
           $ref: "#/components/responses/DatabaseError"
   /api/v1/auth/register:
@@ -143,7 +140,6 @@ paths:
                     created_at: "2026-12-24T21:29:28.318194647Z"
                     updated_at: "2026-12-24T21:29:28.318194647Z"
                   message: Verification OTPs sent to email and phone number
-                errors: null
         "409":
           description: Email or phone already registered
           content:
@@ -154,9 +150,6 @@ paths:
                 status: false
                 message: a user with that email or phone number already exists
                 data: null
-                errors:
-                  code:
-                  - CONFLICT
         "422":
           $ref: "#/components/responses/ValidationError"
   /api/v1/auth/verify-email:
@@ -210,7 +203,6 @@ paths:
                     created_at: "2026-12-24T21:29:28.318194647Z"
                     updated_at: "2026-12-24T21:29:34.510931242Z"
                   access_token: null
-                errors: null
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
@@ -268,7 +260,6 @@ paths:
                     created_at: "2026-12-24T21:29:28.318194647Z"
                     updated_at: "2026-12-24T21:29:34.548705720Z"
                   access_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.example.signature
-                errors: null
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
@@ -313,7 +304,6 @@ paths:
                 message: OTP resent successfully
                 data:
                   message: OTP resent successfully
-                errors: null
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
@@ -365,7 +355,6 @@ paths:
                     gender: Male
                     provider_reference: mock_bvn_9e6b8ea4fa08
                     verified_at: "2026-12-24T21:29:34.741997612Z"
-                errors: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -382,9 +371,6 @@ paths:
                 status: false
                 message: this BVN is already linked to another account
                 data: null
-                errors:
-                  code:
-                  - CONFLICT
         "422":
           $ref: "#/components/responses/ValidationError"
   /api/v1/kyc/profile:
@@ -419,9 +405,6 @@ paths:
                 status: false
                 message: KYC profile not found; submit BVN first
                 data: null
-                errors:
-                  code:
-                  - NOT_FOUND
   /api/v1/dashboard:
     get:
       tags:
@@ -512,7 +495,6 @@ paths:
                   estimated_ngn_kobo: 15800000
                   estimated_ngn: '158000.00'
                   expires_at: "2026-12-24T21:31:28.542549636Z"
-                errors: null
         "422":
           $ref: "#/components/responses/ValidationError"
         "400":
@@ -559,7 +541,6 @@ paths:
                   memo: null
                   provider_reference: mock_addr_de0f01594549
                   created_at: "2026-12-24T21:29:34.847189063Z"
-                errors: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -705,17 +686,11 @@ paths:
                     status: false
                     message: complete BVN verification before generating crypto deposit addresses
                     data: null
-                    errors:
-                      code:
-                      - KYC_REQUIRED
                 disabled:
                   value:
                     status: false
                     message: dev simulation endpoints are disabled
                     data: null
-                    errors:
-                      code:
-                      - FORBIDDEN
         "422":
           $ref: "#/components/responses/ValidationError"
         "400":
@@ -775,7 +750,6 @@ paths:
                   bank_name: Guaranty Trust Bank (GTBank)
                   account_number: "0123456789"
                   account_name: CHIDINMA GRACE OKAFOR
-                errors: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -850,9 +824,6 @@ paths:
                 status: false
                 message: idempotency_key already used by another user
                 data: null
-                errors:
-                  code:
-                  - CONFLICT
         "422":
           description: Field validation failed or insufficient NGN balance
           content:
@@ -863,19 +834,13 @@ paths:
                 validation:
                   value:
                     status: false
-                    message: Validation failed
+                    message: amount_kobo must be greater than zero
                     data: null
-                    errors:
-                      amount_kobo:
-                      - amount_kobo must be greater than zero
                 insufficientFunds:
                   value:
                     status: false
                     message: insufficient NGN balance for this payout
                     data: null
-                    errors:
-                      code:
-                      - INSUFFICIENT_FUNDS
         "502":
           $ref: "#/components/responses/ProviderError"
         "400":
@@ -941,9 +906,6 @@ paths:
                 status: false
                 message: payout not found
                 data: null
-                errors:
-                  code:
-                  - NOT_FOUND
   /api/v1/webhooks/bank-payout:
     post:
       tags:
@@ -1039,11 +1001,8 @@ components:
             $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
             status: false
-            message: Validation failed
+            message: invalid email address
             data: null
-            errors:
-              email:
-              - invalid email address
     Unauthorized:
       description: Missing or invalid credentials
       content:
@@ -1056,33 +1015,21 @@ components:
                 status: false
                 message: missing Authorization header
                 data: null
-                errors:
-                  code:
-                  - UNAUTHORIZED
             badToken:
               value:
                 status: false
                 message: invalid or expired access token
                 data: null
-                errors:
-                  code:
-                  - UNAUTHORIZED
             missingSignature:
               value:
                 status: false
                 message: missing x-webhook-signature header
                 data: null
-                errors:
-                  code:
-                  - UNAUTHORIZED
             badSignature:
               value:
                 status: false
                 message: invalid webhook signature
                 data: null
-                errors:
-                  code:
-                  - UNAUTHORIZED
     Forbidden:
       description: Authenticated but not allowed
       content:
@@ -1093,9 +1040,6 @@ components:
             status: false
             message: email and phone must be verified before submitting BVN
             data: null
-            errors:
-              code:
-              - FORBIDDEN
     KycRequired:
       description: BVN KYC is required
       content:
@@ -1106,9 +1050,6 @@ components:
             status: false
             message: complete BVN verification before generating crypto deposit addresses
             data: null
-            errors:
-              code:
-              - KYC_REQUIRED
     NotFound:
       description: Resource not found
       content:
@@ -1119,9 +1060,6 @@ components:
             status: false
             message: user not found
             data: null
-            errors:
-              code:
-              - NOT_FOUND
     Conflict:
       description: Conflicting state
       content:
@@ -1132,9 +1070,6 @@ components:
             status: false
             message: cannot fail a payout that is already settled
             data: null
-            errors:
-              code:
-              - CONFLICT
     ProviderError:
       description: External provider failure
       content:
@@ -1145,9 +1080,6 @@ components:
             status: false
             message: "external provider error: transfer rejected"
             data: null
-            errors:
-              code:
-              - PROVIDER_ERROR
     DatabaseError:
       description: Database failure
       content:
@@ -1158,9 +1090,6 @@ components:
             status: false
             message: an internal database error occurred
             data: null
-            errors:
-              code:
-              - DATABASE_ERROR
     InternalError:
       description: Unexpected server failure
       content:
@@ -1171,9 +1100,6 @@ components:
             status: false
             message: an internal error occurred
             data: null
-            errors:
-              code:
-              - INTERNAL_ERROR
     DomainValidationError:
       description: Domain validation failed
       content:
@@ -1184,9 +1110,6 @@ components:
             status: false
             message: invalid OTP code
             data: null
-            errors:
-              code:
-              - VALIDATION_ERROR
   schemas:
     ErrorResponse:
       $ref: "#/components/schemas/ApiErrorEnvelope"
@@ -1781,7 +1704,6 @@ components:
       - status
       - message
       - data
-      - errors
       properties:
         status:
           type: boolean
@@ -1790,16 +1712,12 @@ components:
           type: string
         data:
           nullable: true
-        errors:
-          nullable: true
-          example: null
     ApiErrorEnvelope:
       type: object
       required:
       - status
       - message
       - data
-      - errors
       properties:
         status:
           type: boolean
@@ -1809,9 +1727,3 @@ components:
         data:
           nullable: true
           example: null
-        errors:
-          type: object
-          additionalProperties:
-            type: array
-            items:
-              type: string

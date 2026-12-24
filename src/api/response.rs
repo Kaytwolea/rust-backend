@@ -1,6 +1,5 @@
 use axum::{http::StatusCode, Json};
 use serde::Serialize;
-use serde_json::Value;
 
 /// Standard API envelope returned by every HTTP endpoint.
 #[derive(Debug, Clone, Serialize)]
@@ -8,7 +7,6 @@ pub struct ApiResponse<T> {
     pub status: bool,
     pub message: String,
     pub data: Option<T>,
-    pub errors: Option<Value>,
 }
 
 impl<T> ApiResponse<T> {
@@ -17,16 +15,14 @@ impl<T> ApiResponse<T> {
             status: true,
             message: message.into(),
             data: Some(data),
-            errors: None,
         }
     }
 
-    pub fn error(message: impl Into<String>, errors: Value) -> ApiResponse<()> {
+    pub fn error(message: impl Into<String>) -> ApiResponse<()> {
         ApiResponse {
             status: false,
             message: message.into(),
             data: None,
-            errors: Some(errors),
         }
     }
 }

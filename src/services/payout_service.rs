@@ -25,7 +25,7 @@ impl PayoutService {
     }
 
     pub async fn list_banks(&self) -> AppResult<Vec<BankInfo>> {
-        self.providers.bank_payout.list_banks().await
+        self.providers.bank_payout.default()?.list_banks().await
     }
 
     pub async fn resolve_account(
@@ -35,6 +35,7 @@ impl PayoutService {
     ) -> AppResult<ResolvedBankAccount> {
         self.providers
             .bank_payout
+            .default()?
             .resolve_account(bank_code, account_number)
             .await
     }
@@ -75,6 +76,7 @@ impl PayoutService {
         let resolved = self
             .providers
             .bank_payout
+            .default()?
             .resolve_account(bank_code, account_number)
             .await?;
 
@@ -100,18 +102,21 @@ impl PayoutService {
             return Ok((payout, true));
         }
 
-        let transfer_res = self
-            .providers
-            .bank_payout
-            .initiate_transfer(BankTransferRequest {
-                idempotency_key: payout.idempotency_key.clone(),
-                bank_code: payout.bank_code.clone(),
-                account_number: payout.account_number.clone(),
-                account_name: payout.account_name.clone(),
-                amount_kobo: payout.amount_kobo,
-                narration: payout.narration.clone(),
-            })
-            .await;
+        let transfer_res = match self.providers.bank_payout.default() {
+            Ok(driver) => {
+                driver
+                    .initiate_transfer(BankTransferRequest {
+                        idempotency_key: payout.idempotency_key.clone(),
+                        bank_code: payout.bank_code.clone(),
+                        account_number: payout.account_number.clone(),
+                        account_name: payout.account_name.clone(),
+                        amount_kobo: payout.amount_kobo,
+                        narration: payout.narration.clone(),
+                    })
+                    .await
+            }
+            Err(err) => Err(err),
+        };
 
         match transfer_res {
             Ok(initiated) => {
@@ -154,6 +159,7 @@ impl PayoutService {
         let event = self
             .providers
             .bank_payout
+            .default()?
             .verify_and_parse_webhook(signature, payload)?;
 
         match event.status {

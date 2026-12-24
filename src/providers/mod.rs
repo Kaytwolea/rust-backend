@@ -1,3 +1,4 @@
+pub mod manager;
 pub mod mocks;
 pub mod traits;
 
@@ -7,8 +8,8 @@ use crate::{
     config::AppConfig,
     providers::{
         mocks::{
-            MockBankPayoutProvider, MockBvnProvider, MockCryptoOffRampProvider, MockEmailProvider,
-            MockNotificationStore, MockSmsProvider,
+            MockAltBvnProvider, MockBankPayoutProvider, MockBvnProvider, MockCryptoOffRampProvider,
+            MockEmailProvider, MockNotificationStore, MockSmsProvider,
         },
         traits::{
             BankPayoutProvider, BvnProvider, CryptoOffRampProvider, EmailProvider, SmsProvider,
@@ -16,32 +17,141 @@ use crate::{
     },
 };
 
+pub use manager::{
+    BankPayoutManager, BvnManager, CryptoOffRampManager, EmailManager, ProviderManager, SmsManager,
+};
+
 /// Dependency injection container for all external service providers.
-/// Swap any field with a production implementation without changing core business logic.
+/// Each feature is a manager that can hold multiple named drivers behind one contract.
 #[derive(Clone)]
 pub struct ProviderRegistry {
-    pub email: Arc<dyn EmailProvider>,
-    pub sms: Arc<dyn SmsProvider>,
-    pub bvn: Arc<dyn BvnProvider>,
-    pub crypto_offramp: Arc<dyn CryptoOffRampProvider>,
-    pub bank_payout: Arc<dyn BankPayoutProvider>,
+    pub email: EmailManager,
+    pub sms: SmsManager,
+    pub bvn: BvnManager,
+    pub crypto_offramp: CryptoOffRampManager,
+    pub bank_payout: BankPayoutManager,
     pub mock_notifications: Option<MockNotificationStore>,
 }
 
 impl ProviderRegistry {
     pub fn mocked(config: &AppConfig) -> Self {
         let notifications = MockNotificationStore::default();
-        Self {
-            email: Arc::new(MockEmailProvider::new(notifications.clone())),
-            sms: Arc::new(MockSmsProvider::new(notifications.clone())),
-            bvn: Arc::new(MockBvnProvider),
-            crypto_offramp: Arc::new(MockCryptoOffRampProvider::new(
+
+        let email = EmailManager::new("email", &config.email_driver);
+        email.register(
+            "mock",
+            Arc::new(MockEmailProvider::new(notifications.clone())) as Arc<dyn EmailProvider>,
+        );
+
+        let sms = SmsManager::new("sms", &config.sms_driver);
+        sms.register(
+            "mock",
+            Arc::new(MockSmsProvider::new(notifications.clone())) as Arc<dyn SmsProvider>,
+        );
+
+        let bvn = BvnManager::new("bvn", &config.bvn_driver);
+        bvn.register("mock", Arc::new(MockBvnProvider) as Arc<dyn BvnProvider>);
+        bvn.register(
+            "mock_alt",
+            Arc::new(MockAltBvnProvider) as Arc<dyn BvnProvider>,
+        );
+
+        let crypto_offramp = CryptoOffRampManager::new("crypto", &config.crypto_driver);
+        crypto_offramp.register(
+            "mock",
+            Arc::new(MockCryptoOffRampProvider::new(
                 config.crypto_webhook_secret.clone(),
-            )),
-            bank_payout: Arc::new(MockBankPayoutProvider::new(
+            )) as Arc<dyn CryptoOffRampProvider>,
+        );
+
+        let bank_payout = BankPayoutManager::new("payout", &config.payout_driver);
+        bank_payout.register(
+            "mock",
+            Arc::new(MockBankPayoutProvider::new(
                 config.payout_webhook_secret.clone(),
-            )),
+            )) as Arc<dyn BankPayoutProvider>,
+        );
+
+        Self {
+            email,
+            sms,
+            bvn,
+            crypto_offramp,
+            bank_payout,
             mock_notifications: Some(notifications),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::AppError;
+
+    #[test]
+    fn registry_registers_mock_and_mock_alt_bvn_drivers() {
+        let config = AppConfig::for_test();
+        let registry = ProviderRegistry::mocked(&config);
+
+        assert_eq!(
+            registry.bvn.available_drivers(),
+            vec!["mock".to_string(), "mock_alt".to_string()]
+        );
+        assert_eq!(registry.bvn.default().unwrap().driver_name(), "mock");
+        assert_eq!(
+            registry.bvn.driver("mock_alt").unwrap().driver_name(),
+            "mock_alt"
+        );
+    }
+
+    #[test]
+    fn registry_switches_default_bvn_driver_from_config() {
+        let mut config = AppConfig::for_test();
+        config.bvn_driver = "mock_alt".to_string();
+        let registry = ProviderRegistry::mocked(&config);
+
+        assert_eq!(registry.bvn.default_driver_name(), "mock_alt");
+        assert_eq!(registry.bvn.default().unwrap().driver_name(), "mock_alt");
+        assert_eq!(registry.bvn.driver("mock").unwrap().driver_name(), "mock");
+    }
+
+    #[tokio::test]
+    async fn registry_bvn_drivers_return_distinct_references() {
+        let config = AppConfig::for_test();
+        let registry = ProviderRegistry::mocked(&config);
+
+        let mock = registry
+            .bvn
+            .driver("mock")
+            .unwrap()
+            .lookup_bvn("22234567891")
+            .await
+            .unwrap();
+        let mock_alt = registry
+            .bvn
+            .driver("mock_alt")
+            .unwrap()
+            .lookup_bvn("22234567891")
+            .await
+            .unwrap();
+
+        assert!(mock.provider_reference.starts_with("mock_bvn_"));
+        assert!(mock_alt.provider_reference.starts_with("mock_alt_bvn_"));
+    }
+
+    #[test]
+    fn registry_rejects_unknown_driver_names() {
+        let config = AppConfig::for_test();
+        let registry = ProviderRegistry::mocked(&config);
+        let err = match registry.email.driver("ses") {
+            Ok(_) => panic!("unknown driver should be rejected"),
+            Err(err) => err,
+        };
+        match err {
+            AppError::Validation(message) => {
+                assert!(message.contains("email driver [ses] is not registered"));
+            }
+            other => panic!("expected validation error, got {other:?}"),
         }
     }
 }

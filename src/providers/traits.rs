@@ -11,11 +11,13 @@ use crate::{
 
 #[async_trait]
 pub trait EmailProvider: Send + Sync {
+    fn driver_name(&self) -> &'static str;
     async fn send_otp_email(&self, to_email: &str, code: &str) -> AppResult<()>;
 }
 
 #[async_trait]
 pub trait SmsProvider: Send + Sync {
+    fn driver_name(&self) -> &'static str;
     async fn send_otp_sms(&self, to_phone: &str, code: &str) -> AppResult<()>;
 }
 
@@ -33,6 +35,7 @@ pub struct BvnDetails {
 
 #[async_trait]
 pub trait BvnProvider: Send + Sync {
+    fn driver_name(&self) -> &'static str;
     async fn lookup_bvn(&self, bvn: &str) -> AppResult<BvnDetails>;
 }
 
@@ -47,6 +50,8 @@ pub struct GeneratedDepositAddress {
 
 #[async_trait]
 pub trait CryptoOffRampProvider: Send + Sync {
+    fn driver_name(&self) -> &'static str;
+
     async fn list_supported_assets(&self) -> AppResult<Vec<SupportedCryptoAsset>>;
 
     async fn generate_deposit_address(
@@ -88,6 +93,8 @@ pub struct BankTransferInitiated {
 
 #[async_trait]
 pub trait BankPayoutProvider: Send + Sync {
+    fn driver_name(&self) -> &'static str;
+
     async fn list_banks(&self) -> AppResult<Vec<BankInfo>>;
 
     async fn resolve_account(

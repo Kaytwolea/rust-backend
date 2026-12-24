@@ -169,6 +169,7 @@ impl AuthService {
                     .await?;
                 self.providers
                     .email
+                    .default()?
                     .send_otp_email(&user.email, &code)
                     .await?;
             }
@@ -176,7 +177,11 @@ impl AuthService {
                 self.users
                     .store_otp(&user.id, purpose, &user.phone, &code_hash, expires_at)
                     .await?;
-                self.providers.sms.send_otp_sms(&user.phone, &code).await?;
+                self.providers
+                    .sms
+                    .default()?
+                    .send_otp_sms(&user.phone, &code)
+                    .await?;
             }
         }
         Ok(())

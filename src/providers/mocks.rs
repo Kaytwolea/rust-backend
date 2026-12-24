@@ -88,6 +88,10 @@ impl MockEmailProvider {
 
 #[async_trait]
 impl EmailProvider for MockEmailProvider {
+    fn driver_name(&self) -> &'static str {
+        "mock"
+    }
+
     async fn send_otp_email(&self, to_email: &str, code: &str) -> AppResult<()> {
         tracing::info!(to_email = %to_email, otp_code = %code, "[MOCK EMAIL] Sent verification OTP");
         self.store
@@ -109,6 +113,10 @@ impl MockSmsProvider {
 
 #[async_trait]
 impl SmsProvider for MockSmsProvider {
+    fn driver_name(&self) -> &'static str {
+        "mock"
+    }
+
     async fn send_otp_sms(&self, to_phone: &str, code: &str) -> AppResult<()> {
         tracing::info!(to_phone = %to_phone, otp_code = %code, "[MOCK SMS] Sent verification OTP");
         self.store
@@ -122,42 +130,65 @@ pub struct MockBvnProvider;
 
 #[async_trait]
 impl BvnProvider for MockBvnProvider {
-    async fn lookup_bvn(&self, bvn: &str) -> AppResult<BvnDetails> {
-        if bvn.len() != 11 || !bvn.chars().all(|c| c.is_ascii_digit()) {
-            return Err(AppError::Validation(
-                "BVN must be exactly 11 numeric digits".to_string(),
-            ));
-        }
-
-        if bvn == "00000000000" {
-            return Err(AppError::NotFound(
-                "BVN record not found at identity provider".to_string(),
-            ));
-        }
-
-        // Deterministic realistic Nigerian KYC personas keyed off BVN hash
-        let personas = [
-            ("Adebayo", "Ogunleye", Some("Tunde"), "1994-05-14", "Male"),
-            ("Chidinma", "Okafor", Some("Grace"), "1996-11-03", "Female"),
-            ("Ibrahim", "Suleiman", Some("Musa"), "1991-02-22", "Male"),
-            ("Folake", "Adeyemi", None, "1998-08-19", "Female"),
-        ];
-        let digest = Sha256::digest(bvn.as_bytes());
-        let idx = (digest[0] as usize) % personas.len();
-        let (first, last, middle, dob, gender) = personas[idx];
-        let last4 = bvn[7..11].to_string();
-
-        Ok(BvnDetails {
-            bvn_last4: last4.clone(),
-            first_name: first.to_string(),
-            last_name: last.to_string(),
-            middle_name: middle.map(str::to_string),
-            date_of_birth: dob.to_string(),
-            phone_number: format!("+234803555{last4}"),
-            gender: gender.to_string(),
-            provider_reference: format!("mock_bvn_{}", hex::encode(&digest[..6])),
-        })
+    fn driver_name(&self) -> &'static str {
+        "mock"
     }
+
+    async fn lookup_bvn(&self, bvn: &str) -> AppResult<BvnDetails> {
+        lookup_mock_bvn(bvn, "mock_bvn_", "+234803555")
+    }
+}
+
+/// Second mock BVN driver used to demonstrate multiple providers behind `BvnProvider`.
+#[derive(Debug, Default, Clone)]
+pub struct MockAltBvnProvider;
+
+#[async_trait]
+impl BvnProvider for MockAltBvnProvider {
+    fn driver_name(&self) -> &'static str {
+        "mock_alt"
+    }
+
+    async fn lookup_bvn(&self, bvn: &str) -> AppResult<BvnDetails> {
+        lookup_mock_bvn(bvn, "mock_alt_bvn_", "+234809555")
+    }
+}
+
+fn lookup_mock_bvn(bvn: &str, reference_prefix: &str, phone_prefix: &str) -> AppResult<BvnDetails> {
+    if bvn.len() != 11 || !bvn.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::Validation(
+            "BVN must be exactly 11 numeric digits".to_string(),
+        ));
+    }
+
+    if bvn == "00000000000" {
+        return Err(AppError::NotFound(
+            "BVN record not found at identity provider".to_string(),
+        ));
+    }
+
+    // Deterministic realistic Nigerian KYC personas keyed off BVN hash
+    let personas = [
+        ("Adebayo", "Ogunleye", Some("Tunde"), "1994-05-14", "Male"),
+        ("Chidinma", "Okafor", Some("Grace"), "1996-11-03", "Female"),
+        ("Ibrahim", "Suleiman", Some("Musa"), "1991-02-22", "Male"),
+        ("Folake", "Adeyemi", None, "1998-08-19", "Female"),
+    ];
+    let digest = Sha256::digest(bvn.as_bytes());
+    let idx = (digest[0] as usize) % personas.len();
+    let (first, last, middle, dob, gender) = personas[idx];
+    let last4 = bvn[7..11].to_string();
+
+    Ok(BvnDetails {
+        bvn_last4: last4.clone(),
+        first_name: first.to_string(),
+        last_name: last.to_string(),
+        middle_name: middle.map(str::to_string),
+        date_of_birth: dob.to_string(),
+        phone_number: format!("{phone_prefix}{last4}"),
+        gender: gender.to_string(),
+        provider_reference: format!("{reference_prefix}{}", hex::encode(&digest[..6])),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -320,6 +351,10 @@ impl MockCryptoOffRampProvider {
 
 #[async_trait]
 impl CryptoOffRampProvider for MockCryptoOffRampProvider {
+    fn driver_name(&self) -> &'static str {
+        "mock"
+    }
+
     async fn list_supported_assets(&self) -> AppResult<Vec<SupportedCryptoAsset>> {
         Ok(Self::catalog().into_iter().map(|(a, _)| a).collect())
     }
@@ -433,6 +468,10 @@ impl MockBankPayoutProvider {
 
 #[async_trait]
 impl BankPayoutProvider for MockBankPayoutProvider {
+    fn driver_name(&self) -> &'static str {
+        "mock"
+    }
+
     async fn list_banks(&self) -> AppResult<Vec<BankInfo>> {
         Ok(Self::banks_catalog())
     }

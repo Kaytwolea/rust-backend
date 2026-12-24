@@ -11,6 +11,11 @@ pub struct AppConfig {
     pub payout_webhook_secret: String,
     pub otp_ttl_seconds: i64,
     pub allow_dev_endpoints: bool,
+    pub email_driver: String,
+    pub sms_driver: String,
+    pub bvn_driver: String,
+    pub crypto_driver: String,
+    pub payout_driver: String,
 }
 
 impl AppConfig {
@@ -41,6 +46,11 @@ impl AppConfig {
             allow_dev_endpoints: env::var("ALLOW_DEV_ENDPOINTS")
                 .map(|v| v.eq_ignore_ascii_case("true") || v == "1")
                 .unwrap_or(true),
+            email_driver: driver_from_env("EMAIL_DRIVER"),
+            sms_driver: driver_from_env("SMS_DRIVER"),
+            bvn_driver: driver_from_env("BVN_DRIVER"),
+            crypto_driver: driver_from_env("CRYPTO_DRIVER"),
+            payout_driver: driver_from_env("PAYOUT_DRIVER"),
         }
     }
 
@@ -55,6 +65,19 @@ impl AppConfig {
             payout_webhook_secret: "test-payout-webhook-secret".to_string(),
             otp_ttl_seconds: 600,
             allow_dev_endpoints: true,
+            email_driver: "mock".to_string(),
+            sms_driver: "mock".to_string(),
+            bvn_driver: "mock".to_string(),
+            crypto_driver: "mock".to_string(),
+            payout_driver: "mock".to_string(),
         }
     }
+}
+
+fn driver_from_env(key: &str) -> String {
+    env::var(key)
+        .ok()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "mock".to_string())
 }

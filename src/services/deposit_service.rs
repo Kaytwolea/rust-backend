@@ -27,7 +27,11 @@ impl DepositService {
     }
 
     pub async fn list_supported_assets(&self) -> AppResult<Vec<SupportedCryptoAsset>> {
-        self.providers.crypto_offramp.list_supported_assets().await
+        self.providers
+            .crypto_offramp
+            .default()?
+            .list_supported_assets()
+            .await
     }
 
     pub async fn quote_to_ngn(
@@ -38,6 +42,7 @@ impl DepositService {
     ) -> AppResult<RateQuote> {
         self.providers
             .crypto_offramp
+            .default()?
             .quote_to_ngn(asset, network, crypto_amount)
             .await
     }
@@ -74,6 +79,7 @@ impl DepositService {
         let generated = self
             .providers
             .crypto_offramp
+            .default()?
             .generate_deposit_address(user_id, &asset_u, &net_u)
             .await?;
 
@@ -96,6 +102,7 @@ impl DepositService {
         let event = self
             .providers
             .crypto_offramp
+            .default()?
             .verify_and_parse_webhook(signature, payload)?;
         self.crypto.settle_crypto_deposit_to_ngn(&event).await
     }
@@ -115,6 +122,7 @@ impl DepositService {
         let quote = self
             .providers
             .crypto_offramp
+            .default()?
             .quote_to_ngn(&addr.asset, &addr.network, crypto_amount)
             .await?;
 

@@ -51,6 +51,7 @@ impl DashboardService {
         let supported_crypto_assets = self
             .providers
             .crypto_offramp
+            .default()?
             .list_supported_assets()
             .await?;
         let recent_transactions = self.ledger.list_user_entries(user_id, 20).await?;

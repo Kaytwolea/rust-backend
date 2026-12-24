@@ -2,7 +2,7 @@
 
 A scalable, best-practices Rust backend for **instant crypto-to-NGN conversion (zero crypto custody)** and **NGN bank payouts**, built with **Axum**, **Tokio**, **SQLx**, and a **double-entry NGN ledger**.
 
-Every external dependency (Email OTP, SMS OTP, BVN KYC, Crypto Off-Ramp, NGN Bank Payouts) is abstracted behind an async Rust trait in `src/providers/traits.rs`, with realistic deterministic mock implementations in `src/providers/mocks.rs`.
+Every external dependency (Email OTP, SMS OTP, BVN KYC, Crypto Off-Ramp, NGN Bank Payouts) is a **contract** in `src/providers/traits.rs`. A Laravel-style **manager** in `src/providers/manager.rs` registers named drivers for each contract and resolves the active driver from config or at runtime. Mock implementations live in `src/providers/mocks.rs`.
 
 API reference: [`docs/API.md`](docs/API.md)  
 OpenAPI 3.0 spec (Postman / Insomnia / Swagger UI): [`docs/openapi.yaml`](docs/openapi.yaml)
@@ -32,9 +32,10 @@ src/
 ├── error.rs              # Structured JSON error responses { "error": { "code", "message" } }
 ├── domain/               # Money (Kobo), User/KYC, Ledger, Crypto, Payout domain types
 ├── providers/
-│   ├── traits.rs         # Async provider traits (Email, SMS, BVN, CryptoOffRamp, BankPayout)
+│   ├── traits.rs         # Provider contracts (Email, SMS, BVN, CryptoOffRamp, BankPayout)
+│   ├── manager.rs        # Thread-safe ProviderManager + driver type aliases
 │   ├── mocks.rs          # Deterministic mocks + HMAC-SHA256 webhook verification
-│   └── mod.rs            # ProviderRegistry dependency injection container
+│   └── mod.rs            # ProviderRegistry holding one manager per feature
 ├── repo/                 # SQLx repositories (users, double-entry ledger, crypto, payouts)
 ├── services/             # Business logic (auth, kyc, dashboard, deposits, payouts)
 └── api/                  # Axum router, JWT extractor, DTOs, middleware, route handlers
@@ -142,6 +143,11 @@ Default local values:
 | `PAYOUT_WEBHOOK_SECRET` | HMAC secret for `X-Webhook-Signature` on bank payout webhooks. |
 | `OTP_TTL_SECONDS` | OTP lifetime. Default `600`. |
 | `ALLOW_DEV_ENDPOINTS` | Enables `POST /api/v1/dev/simulate-deposit`. Keep `true` locally. |
+| `EMAIL_DRIVER` | Active email driver. Default `mock`. |
+| `SMS_DRIVER` | Active SMS driver. Default `mock`. |
+| `BVN_DRIVER` | Active BVN driver. Default `mock`. Registered demo drivers: `mock`, `mock_alt`. |
+| `CRYPTO_DRIVER` | Active crypto off-ramp driver. Default `mock`. |
+| `PAYOUT_DRIVER` | Active bank payout driver. Default `mock`. |
 | `RUST_LOG` | Log filter. Mock OTP codes are printed at `info`. |
 
 SQLite migrations run automatically on startup. You do not need a separate database server for local use.
@@ -237,16 +243,82 @@ Mock OTP codes appear in the server logs after register / resend.
 
 ---
 
+## Provider contracts and managers
+
+Each external feature uses a contract + manager pair:
+
+| Feature | Contract | Manager | Default driver env var |
+| --- | --- | --- | --- |
+| Email OTP | `EmailProvider` | `EmailManager` | `EMAIL_DRIVER` |
+| SMS OTP | `SmsProvider` | `SmsManager` | `SMS_DRIVER` |
+| BVN KYC | `BvnProvider` | `BvnManager` | `BVN_DRIVER` |
+| Crypto off-ramp | `CryptoOffRampProvider` | `CryptoOffRampManager` | `CRYPTO_DRIVER` |
+| Bank payouts | `BankPayoutProvider` | `BankPayoutManager` | `PAYOUT_DRIVER` |
+
+Every env var defaults to `mock`. Services resolve the active driver through the manager:
+
+```rust
+self.providers.bvn.default()?.lookup_bvn(bvn).await?;
+self.providers.bvn.driver("mock_alt")?.lookup_bvn(bvn).await?;
+```
+
+`available_drivers()` lists registered names. An unknown name returns a validation error.
+
+### Add a second BVN provider
+
+BVN already ships with two mock drivers: `mock` and `mock_alt`. To add a real provider such as Dojah:
+
+1. Implement the contract, including `driver_name()`:
+
+```rust
+#[async_trait]
+impl BvnProvider for DojahBvnProvider {
+    fn driver_name(&self) -> &'static str {
+        "dojah"
+    }
+
+    async fn lookup_bvn(&self, bvn: &str) -> AppResult<BvnDetails> {
+        // call Dojah, map the response into BvnDetails
+        todo!()
+    }
+}
+```
+
+2. Register it next to the existing drivers in `ProviderRegistry::mocked` (`src/providers/mod.rs`):
+
+```rust
+bvn.register("mock", Arc::new(MockBvnProvider) as Arc<dyn BvnProvider>);
+bvn.register("mock_alt", Arc::new(MockAltBvnProvider) as Arc<dyn BvnProvider>);
+bvn.register("dojah", Arc::new(DojahBvnProvider::new(...)) as Arc<dyn BvnProvider>);
+```
+
+3. Switch the default driver in `.env` and restart:
+
+```bash
+BVN_DRIVER=mock_alt
+# or
+BVN_DRIVER=dojah
+```
+
+4. Or select a driver at runtime without changing the default:
+
+```rust
+let details = providers.bvn.driver("mock_alt")?.lookup_bvn("22234567891").await?;
+```
+
+The same pattern applies to email, SMS, crypto, and payouts. After registration, services, repositories, and HTTP handlers stay unchanged.
+
 ## Swapping Mock Providers for Real Providers
 
-1. Implement the relevant trait from `src/providers/traits.rs`:
+1. Implement the relevant contract from `src/providers/traits.rs`:
    - `EmailProvider` (e.g., Resend, Postmark, SES)
    - `SmsProvider` (e.g., Termii, Twilio)
    - `BvnProvider` (e.g., Dojah, Prembly, SmileID, Mono)
    - `CryptoOffRampProvider` (e.g., Yellow Card, Quidax, Busha, Fireblocks + OTC)
    - `BankPayoutProvider` (e.g., Paystack Transfers, Flutterwave, Monnify, NIBSS)
-2. Wire your implementation into `ProviderRegistry` in `src/providers/mod.rs`.
-3. Zero changes are required in `src/services/`, `src/repo/`, or `src/api/`.
+2. Register the implementation on the matching manager in `ProviderRegistry`.
+3. Set the feature env var (`EMAIL_DRIVER`, `SMS_DRIVER`, `BVN_DRIVER`, `CRYPTO_DRIVER`, `PAYOUT_DRIVER`) to the registered driver name.
+4. Zero changes are required in `src/services/`, `src/repo/`, or `src/api/`.
 
 ---
 

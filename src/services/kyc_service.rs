@@ -37,7 +37,7 @@ impl KycService {
         }
 
         let trimmed = bvn.trim();
-        let details = self.providers.bvn.lookup_bvn(trimmed).await?;
+        let details = self.providers.bvn.default()?.lookup_bvn(trimmed).await?;
         let bvn_hash = hash_secret(&self.config.jwt_secret, trimmed);
 
         self.users

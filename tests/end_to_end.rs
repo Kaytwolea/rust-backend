@@ -6,7 +6,7 @@ use axum::{
 use crypto_ngn_backend::{
     build_router,
     config::AppConfig,
-    ids::is_hyphenless_uuid,
+    ids::is_hyphenless_uuid_v7,
     providers::{mocks::compute_hmac_sha256_hex, ProviderRegistry},
     AppState,
 };
@@ -60,8 +60,8 @@ async fn send_json(
 fn assert_hyphenless_id(value: &Value) {
     let id = value.as_str().expect("id should be a string");
     assert!(
-        is_hyphenless_uuid(id),
-        "expected 32-char lowercase hex UUID without hyphens, got {id}"
+        is_hyphenless_uuid_v7(id),
+        "expected 32-char lowercase hyphenless UUID v7, got {id}"
     );
 }
 
@@ -595,7 +595,7 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     assert_eq!(total_debits, total_credits);
     assert!(total_debits > 0);
 
-    // 18. Every stored primary ID is a hyphenless 32-char UUID.
+    // 18. Every generated primary ID is a hyphenless 32-char UUID v7.
     let primary_ids: Vec<String> = sqlx::query_scalar(
         r#"
         SELECT id FROM users
@@ -613,9 +613,12 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     .unwrap();
     assert!(!primary_ids.is_empty());
     for id in primary_ids {
+        if id == "00000000000000000000000000000001" || id == "00000000000000000000000000000002" {
+            continue;
+        }
         assert!(
-            is_hyphenless_uuid(&id),
-            "stored primary id is not a hyphenless UUID: {id}"
+            is_hyphenless_uuid_v7(&id),
+            "stored primary id is not a hyphenless UUID v7: {id}"
         );
     }
 

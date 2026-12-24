@@ -7,7 +7,7 @@ HTTP API for instant crypto-to-NGN conversion (zero crypto custody) and NGN bank
 - Every HTTP response uses the envelope `{ status, message, data }`
 - Every response includes an `x-request-id` header
 - CORS is permissive (`Access-Control-Allow-Origin: *`)
-- Primary IDs are 32-character lowercase hex UUIDs with no hyphens
+- Primary IDs are 32-character lowercase hex UUID v7 values with no hyphens
 - OTP codes are encrypted with AES-256-GCM and stored in the cache with a TTL, not in the database
 - Machine-readable contract: [`docs/openapi.yaml`](openapi.yaml)
 

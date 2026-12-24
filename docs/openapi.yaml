@@ -8,7 +8,7 @@ info:
     Every HTTP response uses `{ status, message, data }`.
     Success responses set `status: true` and put the payload in `data`.
     Error responses set `status: false`, put the exact error or validation error in `message`, and set `data: null`.
-    Primary IDs are 32-character lowercase hex UUIDs with no hyphens.
+    Primary IDs are 32-character lowercase hex UUID v7 values with no hyphens.
     OTP codes are encrypted with AES-256-GCM and stored in the cache with a TTL.
     Import this file into Postman, Insomnia, or Swagger UI.
 
@@ -1250,9 +1250,9 @@ components:
           type: string
     HyphenlessId:
       type: string
-      pattern: "^[0-9a-f]{32}$"
-      description: 32-character lowercase hex UUID with no hyphens
-      example: 2e3446939e034af6bc3a6f66935ae147
+      pattern: "^[0-9a-f]{12}7[0-9a-f]{19}$"
+      description: 32-character lowercase hex UUID v7 with no hyphens
+      example: 0193f0a07b7c7d8e9f00112233445566
     User:
       type: object
       required:

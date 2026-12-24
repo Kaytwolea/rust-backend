@@ -1,5 +1,5 @@
 -- Production PostgreSQL equivalent schema for Crypto-to-NGN Backend
--- Primary keys use CHAR(32) hyphenless UUID hex strings.
+-- Primary keys use CHAR(32) hyphenless UUID v7 hex strings.
 CREATE TABLE IF NOT EXISTS users (
     id CHAR(32) PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,

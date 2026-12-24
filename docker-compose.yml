@@ -1,0 +1,31 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: sqlite:///data/crypto_ngn.db?mode=rwc
+    volumes:
+      - api_data:/data
+    restart: unless-stopped
+
+  # Included for production PostgreSQL deployments (see migrations_postgres/)
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: crypto_ngn
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./migrations_postgres:/docker-entrypoint-initdb.d:ro
+    profiles:
+      - postgres
+
+volumes:
+  api_data:
+  pg_data:

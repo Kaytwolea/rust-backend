@@ -1,0 +1,60 @@
+use std::env;
+
+#[derive(Debug, Clone)]
+pub struct AppConfig {
+    pub host: String,
+    pub port: u16,
+    pub database_url: String,
+    pub jwt_secret: String,
+    pub jwt_ttl_seconds: i64,
+    pub crypto_webhook_secret: String,
+    pub payout_webhook_secret: String,
+    pub otp_ttl_seconds: i64,
+    pub allow_dev_endpoints: bool,
+}
+
+impl AppConfig {
+    pub fn from_env() -> Self {
+        Self {
+            host: env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string()),
+            port: env::var("PORT")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(8080),
+            database_url: env::var("DATABASE_URL")
+                .unwrap_or_else(|_| "sqlite://crypto_ngn.db?mode=rwc".to_string()),
+            jwt_secret: env::var("JWT_SECRET")
+                .unwrap_or_else(|_| "dev-jwt-secret-change-in-production".to_string()),
+            jwt_ttl_seconds: env::var("JWT_TTL_SECONDS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(86_400),
+            crypto_webhook_secret: env::var("CRYPTO_WEBHOOK_SECRET")
+                .unwrap_or_else(|_| "dev-crypto-webhook-secret".to_string()),
+            payout_webhook_secret: env::var("PAYOUT_WEBHOOK_SECRET")
+                .ok()
+                .unwrap_or_else(|| "dev-payout-webhook-secret".to_string()),
+            otp_ttl_seconds: env::var("OTP_TTL_SECONDS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(600),
+            allow_dev_endpoints: env::var("ALLOW_DEV_ENDPOINTS")
+                .map(|v| v.eq_ignore_ascii_case("true") || v == "1")
+                .unwrap_or(true),
+        }
+    }
+
+    pub fn for_test() -> Self {
+        Self {
+            host: "127.0.0.1".to_string(),
+            port: 0,
+            database_url: "sqlite::memory:".to_string(),
+            jwt_secret: "test-jwt-secret-very-secure".to_string(),
+            jwt_ttl_seconds: 3_600,
+            crypto_webhook_secret: "test-crypto-webhook-secret".to_string(),
+            payout_webhook_secret: "test-payout-webhook-secret".to_string(),
+            otp_ttl_seconds: 600,
+            allow_dev_endpoints: true,
+        }
+    }
+}

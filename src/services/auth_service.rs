@@ -1,0 +1,215 @@
+use chrono::Utc;
+use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    api::{
+        dto::auth::VerifyOtpResult,
+        validation::{require_email, require_phone},
+    },
+    config::AppConfig,
+    domain::user::{OtpPurpose, User},
+    error::{AppError, AppResult},
+    providers::ProviderRegistry,
+    repo::user_repo::UserRepo,
+    services::otp_store::OtpStore,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JwtClaims {
+    pub sub: String,
+    pub email: String,
+    pub iat: i64,
+    pub exp: i64,
+}
+
+#[derive(Clone)]
+pub struct AuthService {
+    config: AppConfig,
+    users: UserRepo,
+    providers: ProviderRegistry,
+    otps: OtpStore,
+}
+
+impl AuthService {
+    pub fn new(
+        config: AppConfig,
+        users: UserRepo,
+        providers: ProviderRegistry,
+        otps: OtpStore,
+    ) -> Self {
+        Self {
+            config,
+            users,
+            providers,
+            otps,
+        }
+    }
+
+    pub async fn register(&self, email: &str, phone: &str) -> AppResult<User> {
+        let email = normalize_email(email)?;
+        let phone = normalize_phone(phone)?;
+
+        let user = self.users.create_user(&email, &phone).await?;
+
+        self.send_otp(&user, OtpPurpose::EmailVerification).await?;
+        self.send_otp(&user, OtpPurpose::PhoneVerification).await?;
+
+        Ok(user)
+    }
+
+    pub async fn verify_email(&self, email: &str, code: &str) -> AppResult<VerifyOtpResult> {
+        let email = normalize_email(email)?;
+        let user = self
+            .users
+            .find_by_email(&email)
+            .await?
+            .ok_or_else(|| AppError::NotFound("user not found".to_string()))?;
+
+        self.otps
+            .verify_and_consume(&user.id, OtpPurpose::EmailVerification, code.trim())
+            .await?;
+        let updated = self
+            .users
+            .mark_channel_verified(&user.id, OtpPurpose::EmailVerification)
+            .await?;
+
+        let (user, access_token) = self.maybe_issue_login(&updated).await?;
+
+        Ok(VerifyOtpResult { user, access_token })
+    }
+
+    pub async fn verify_phone(&self, phone: &str, code: &str) -> AppResult<VerifyOtpResult> {
+        let phone = normalize_phone(phone)?;
+        let user = self
+            .users
+            .find_by_phone(&phone)
+            .await?
+            .ok_or_else(|| AppError::NotFound("user not found".to_string()))?;
+
+        self.otps
+            .verify_and_consume(&user.id, OtpPurpose::PhoneVerification, code.trim())
+            .await?;
+        let updated = self
+            .users
+            .mark_channel_verified(&user.id, OtpPurpose::PhoneVerification)
+            .await?;
+
+        let (user, access_token) = self.maybe_issue_login(&updated).await?;
+
+        Ok(VerifyOtpResult { user, access_token })
+    }
+
+    pub async fn resend_otp(
+        &self,
+        email: Option<&str>,
+        phone: Option<&str>,
+        purpose: OtpPurpose,
+    ) -> AppResult<()> {
+        let user = match purpose {
+            OtpPurpose::EmailVerification => {
+                let e = normalize_email(email.ok_or_else(|| {
+                    AppError::Validation("email is required for email_verification".to_string())
+                })?)?;
+                self.users.find_by_email(&e).await?
+            }
+            OtpPurpose::PhoneVerification => {
+                let p = normalize_phone(phone.ok_or_else(|| {
+                    AppError::Validation("phone is required for phone_verification".to_string())
+                })?)?;
+                self.users.find_by_phone(&p).await?
+            }
+        }
+        .ok_or_else(|| AppError::NotFound("user not found".to_string()))?;
+
+        self.send_otp(&user, purpose).await
+    }
+
+    async fn maybe_issue_login(&self, user: &User) -> AppResult<(User, Option<String>)> {
+        if user.email_verified && user.phone_verified {
+            let logged_in = self.users.mark_last_login(&user.id).await?;
+            let token = self.issue_jwt(&logged_in)?;
+            Ok((logged_in, Some(token)))
+        } else {
+            Ok((user.clone(), None))
+        }
+    }
+
+    pub fn issue_jwt(&self, user: &User) -> AppResult<String> {
+        let now = Utc::now().timestamp();
+        let claims = JwtClaims {
+            sub: user.id.clone(),
+            email: user.email.clone(),
+            iat: now,
+            exp: now + self.config.jwt_ttl_seconds,
+        };
+        encode(
+            &Header::default(),
+            &claims,
+            &EncodingKey::from_secret(self.config.jwt_secret.as_bytes()),
+        )
+        .map_err(|e| AppError::Internal(format!("failed to sign JWT: {e}")))
+    }
+
+    pub fn verify_jwt(&self, token: &str) -> AppResult<JwtClaims> {
+        let data = decode::<JwtClaims>(
+            token,
+            &DecodingKey::from_secret(self.config.jwt_secret.as_bytes()),
+            &Validation::default(),
+        )
+        .map_err(|_| AppError::Unauthorized("invalid or expired access token".to_string()))?;
+        Ok(data.claims)
+    }
+
+    async fn send_otp(&self, user: &User, purpose: OtpPurpose) -> AppResult<()> {
+        let code = generate_6_digit_otp();
+
+        match purpose {
+            OtpPurpose::EmailVerification => {
+                self.otps
+                    .store(&user.id, purpose, &user.email, &code)
+                    .await?;
+                self.providers
+                    .email
+                    .default()?
+                    .send_otp_email(&user.email, &code)
+                    .await?;
+            }
+            OtpPurpose::PhoneVerification => {
+                self.otps
+                    .store(&user.id, purpose, &user.phone, &code)
+                    .await?;
+                self.providers
+                    .sms
+                    .default()?
+                    .send_otp_sms(&user.phone, &code)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn generate_6_digit_otp() -> String {
+    let mut rng = rand::thread_rng();
+    let n: u32 = rng.gen_range(100_000..=999_999);
+    n.to_string()
+}
+
+pub(crate) fn hash_secret(pepper: &str, value: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(pepper.as_bytes());
+    hasher.update(b":");
+    hasher.update(value.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+fn normalize_email(raw: &str) -> AppResult<String> {
+    require_email(raw)
+}
+
+fn normalize_phone(raw: &str) -> AppResult<String> {
+    require_phone(raw)
+}

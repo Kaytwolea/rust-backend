@@ -1,0 +1,1729 @@
+openapi: 3.0.3
+info:
+  title: Crypto-to-NGN Backend API
+  version: 0.1.0
+  description: |
+    Instant crypto-to-NGN conversion with zero crypto custody, plus NGN bank payouts.
+
+    Every HTTP response uses `{ status, message, data }`.
+    Success responses set `status: true` and put the payload in `data`.
+    Error responses set `status: false`, put the exact error or validation error in `message`, and set `data: null`.
+    Primary IDs are 32-character lowercase hex UUID v7 values with no hyphens.
+    OTP codes are encrypted with AES-256-GCM and stored in the cache with a TTL.
+    Import this file into Postman, Insomnia, or Swagger UI.
+
+    Local defaults:
+    - Base URL `http://localhost:8080`
+    - Crypto webhook secret `dev-crypto-webhook-secret`
+    - Payout webhook secret `dev-payout-webhook-secret`
+  contact:
+    name: Crypto-to-NGN Backend
+servers:
+- url: "http://localhost:8080"
+  description: Local development
+tags:
+- name: Health
+- name: Auth
+- name: KYC
+- name: Dashboard
+- name: Deposits
+- name: Payouts
+- name: Webhooks
+- name: Dev
+paths:
+  /health:
+    get:
+      tags:
+      - Health
+      summary: Liveness probe
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is running
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: true
+                message: Service is healthy
+                data:
+                  status: ok
+                  service: crypto-ngn-backend
+  /ready:
+    get:
+      tags:
+      - Health
+      summary: Readiness probe
+      description: Checks database connectivity with `SELECT 1`.
+      operationId: getReady
+      responses:
+        "200":
+          description: Service and database are ready
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: true
+                message: Service is ready
+                data:
+                  status: ready
+                  service: crypto-ngn-backend
+        "500":
+          $ref: "#/components/responses/DatabaseError"
+  /api/v1/auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Register with email and phone
+      description: "Creates the user and NGN ledger account, then sends email and SMS OTPs. OTPs are stored encrypted in the\
+        \ cache with a TTL."
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+            example:
+              email: user@example.com
+              phone: "+2348012345678"
+      responses:
+        "201":
+          description: User created and OTPs sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/RegisterResponse"
+              example:
+                status: true
+                message: Verification OTPs sent to email and phone number
+                data:
+                  user:
+                    id: 2e3446939e034af6bc3a6f66935ae147
+                    email: user@example.com
+                    phone: "+2348012345678"
+                    first_name: null
+                    last_name: null
+                    middle_name: null
+                    date_of_birth: null
+                    gender: null
+                    status: active
+                    email_verified: false
+                    phone_verified: false
+                    kyc_verified: false
+                    last_login_at: null
+                    email_verified_at: null
+                    phone_verified_at: null
+                    created_at: "2026-12-24T21:29:28.318194647Z"
+                    updated_at: "2026-12-24T21:29:28.318194647Z"
+                  message: Verification OTPs sent to email and phone number
+        "409":
+          description: Email or phone already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorEnvelope"
+              example:
+                status: false
+                message: a user with that email or phone number already exists
+                data: null
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/auth/verify-email:
+    post:
+      tags:
+      - Auth
+      summary: Verify email OTP
+      description: "Decrypts the cached email OTP, deletes it on success, and returns a JWT only when phone is already verified."
+      operationId: verifyEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailRequest"
+            example:
+              email: user@example.com
+              code: "238473"
+      responses:
+        "200":
+          description: Email verified
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/VerifyOtpResult"
+              example:
+                status: true
+                message: Email verified
+                data:
+                  user:
+                    id: 2e3446939e034af6bc3a6f66935ae147
+                    email: user@example.com
+                    phone: "+2348012345678"
+                    first_name: null
+                    last_name: null
+                    middle_name: null
+                    date_of_birth: null
+                    gender: null
+                    status: active
+                    email_verified: true
+                    phone_verified: false
+                    kyc_verified: false
+                    last_login_at: null
+                    email_verified_at: "2026-12-24T21:29:34.510931242Z"
+                    phone_verified_at: null
+                    created_at: "2026-12-24T21:29:28.318194647Z"
+                    updated_at: "2026-12-24T21:29:34.510931242Z"
+                  access_token: null
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+  /api/v1/auth/verify-phone:
+    post:
+      tags:
+      - Auth
+      summary: Verify phone OTP
+      description: "Decrypts the cached phone OTP, deletes it on success, and returns a JWT when email is already verified."
+      operationId: verifyPhone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyPhoneRequest"
+            example:
+              phone: "+2348012345678"
+              code: "697323"
+      responses:
+        "200":
+          description: Phone verified; JWT issued if email is also verified
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/VerifyOtpResult"
+              example:
+                status: true
+                message: Phone verified
+                data:
+                  user:
+                    id: 2e3446939e034af6bc3a6f66935ae147
+                    email: user@example.com
+                    phone: "+2348012345678"
+                    first_name: null
+                    last_name: null
+                    middle_name: null
+                    date_of_birth: null
+                    gender: null
+                    status: active
+                    email_verified: true
+                    phone_verified: true
+                    kyc_verified: false
+                    last_login_at: "2026-12-24T21:29:34.548705720Z"
+                    email_verified_at: "2026-12-24T21:29:34.510931242Z"
+                    phone_verified_at: "2026-12-24T21:29:34.548705720Z"
+                    created_at: "2026-12-24T21:29:28.318194647Z"
+                    updated_at: "2026-12-24T21:29:34.548705720Z"
+                  access_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.example.signature
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+  /api/v1/auth/resend-otp:
+    post:
+      tags:
+      - Auth
+      summary: Resend an OTP
+      operationId: resendOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResendOtpRequest"
+            examples:
+              email:
+                value:
+                  email: user@example.com
+                  purpose: email_verification
+              phone:
+                value:
+                  phone: "+2348012345678"
+                  purpose: phone_verification
+      responses:
+        "200":
+          description: OTP resent
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/MessageResponse"
+              example:
+                status: true
+                message: OTP resent successfully
+                data:
+                  message: OTP resent successfully
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/kyc/bvn:
+    post:
+      tags:
+      - KYC
+      summary: Submit BVN for KYC
+      description: Requires a JWT and verified email plus phone. Raw BVN is not stored.
+      operationId: submitBvn
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitBvnRequest"
+            example:
+              bvn: "22234567891"
+      responses:
+        "200":
+          description: KYC verified
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/KycProfileResponse"
+              example:
+                status: true
+                message: BVN verified
+                data:
+                  verified: true
+                  full_name: Ibrahim Musa Suleiman
+                  profile:
+                    id: c1a2b3c4d5e6f708192a3b4c5d6e7f80
+                    user_id: 2e3446939e034af6bc3a6f66935ae147
+                    bvn_last4: "7891"
+                    first_name: Ibrahim
+                    last_name: Suleiman
+                    middle_name: Musa
+                    date_of_birth: '1991-02-22'
+                    phone_number: "+2348035557891"
+                    gender: Male
+                    provider_reference: mock_bvn_9e6b8ea4fa08
+                    verified_at: "2026-12-24T21:29:34.741997612Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: BVN already linked to another account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorEnvelope"
+              example:
+                status: false
+                message: this BVN is already linked to another account
+                data: null
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/kyc/profile:
+    get:
+      tags:
+      - KYC
+      summary: Get saved KYC profile
+      operationId: getKycProfile
+      security:
+      - bearerAuth: []
+      responses:
+        "200":
+          description: Saved KYC profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/KycProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: KYC not submitted yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorEnvelope"
+              example:
+                status: false
+                message: KYC profile not found; submit BVN first
+                data: null
+  /api/v1/dashboard:
+    get:
+      tags:
+      - Dashboard
+      summary: Get dashboard
+      operationId: getDashboard
+      security:
+      - bearerAuth: []
+      responses:
+        "200":
+          description: "Profile, KYC, NGN balance, assets, and recent ledger entries"
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DashboardView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/deposits/assets:
+    get:
+      tags:
+      - Deposits
+      summary: List supported crypto assets
+      operationId: listDepositAssets
+      responses:
+        "200":
+          description: Supported assets and mock NGN rates
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/AssetsResponse"
+  /api/v1/deposits/quote:
+    get:
+      tags:
+      - Deposits
+      summary: Quote instant NGN conversion
+      operationId: quoteDeposit
+      parameters:
+      - name: asset
+        in: query
+        required: true
+        schema:
+          type: string
+        example: USDT
+      - name: network
+        in: query
+        required: true
+        schema:
+          type: string
+        example: TRC20
+      - name: amount
+        in: query
+        required: true
+        schema:
+          type: string
+        example: '100.00'
+      responses:
+        "200":
+          description: Conversion quote
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/RateQuote"
+              example:
+                status: true
+                message: Conversion quote generated
+                data:
+                  asset: USDT
+                  network: TRC20
+                  crypto_amount: '100.00'
+                  rate_ngn_per_unit: '1580.00'
+                  estimated_ngn_kobo: 15800000
+                  estimated_ngn: '158000.00'
+                  expires_at: "2026-12-24T21:31:28.542549636Z"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+  /api/v1/deposits/addresses:
+    post:
+      tags:
+      - Deposits
+      summary: Create or fetch a deposit address
+      description: Requires KYC. Returns the existing address for the same asset/network. Always responds with 201.
+      operationId: createDepositAddress
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDepositAddressRequest"
+            example:
+              asset: USDT
+              network: TRC20
+      responses:
+        "201":
+          description: Deposit address
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DepositAddress"
+              example:
+                status: true
+                message: Deposit address ready
+                data:
+                  id: ae1675161a1848d7a2c41266c0f4aa00
+                  user_id: 2e3446939e034af6bc3a6f66935ae147
+                  asset: USDT
+                  network: TRC20
+                  address: TDE0F015945491A00EDCDDF56E880F7AA8
+                  memo: null
+                  provider_reference: mock_addr_de0f01594549
+                  created_at: "2026-12-24T21:29:34.847189063Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KycRequired"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+    get:
+      tags:
+      - Deposits
+      summary: List deposit addresses
+      operationId: listDepositAddresses
+      security:
+      - bearerAuth: []
+      responses:
+        "200":
+          description: User deposit addresses
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/AddressesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/deposits:
+    get:
+      tags:
+      - Deposits
+      summary: List converted deposits
+      operationId: listDeposits
+      security:
+      - bearerAuth: []
+      responses:
+        "200":
+          description: "Up to 50 deposits, newest first"
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DepositsListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/webhooks/crypto-deposit:
+    post:
+      tags:
+      - Webhooks
+      summary: Crypto deposit webhook
+      description: 'Verifies `X-Webhook-Signature` as hex HMAC-SHA256 of the raw body using `CRYPTO_WEBHOOK_SECRET`.
+
+        Idempotent on `provider_event_id`. Credits NGN immediately.
+
+        '
+      operationId: cryptoDepositWebhook
+      security:
+      - cryptoWebhookSignature: []
+      parameters:
+      - $ref: "#/components/parameters/WebhookSignature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CryptoDepositWebhookEvent"
+            example:
+              provider_event_id: evt_usdt_001
+              deposit_address: TDE0F015945491A00EDCDDF56E880F7AA8
+              asset: USDT
+              network: TRC20
+              crypto_amount: '100.00'
+              tx_hash: 188846018851926
+              rate_ngn_per_unit: '1580.00'
+              ngn_amount_kobo: 15800000
+      responses:
+        "200":
+          description: "Deposit converted and credited, or idempotent replay"
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DepositWebhookResponse"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/dev/simulate-deposit:
+    post:
+      tags:
+      - Dev
+      summary: Simulate an incoming crypto deposit
+      description: Available only when `ALLOW_DEV_ENDPOINTS` is true. Requires KYC.
+      operationId: simulateDeposit
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulateDepositRequest"
+            example:
+              asset: BTC
+              network: BITCOIN
+              crypto_amount: '0.01'
+              provider_event_id: sim_evt_btc_001
+      responses:
+        "200":
+          description: Simulated deposit credited as NGN
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DepositWebhookResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: KYC required or dev endpoints disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorEnvelope"
+              examples:
+                kyc:
+                  value:
+                    status: false
+                    message: complete BVN verification before generating crypto deposit addresses
+                    data: null
+                disabled:
+                  value:
+                    status: false
+                    message: dev simulation endpoints are disabled
+                    data: null
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+  /api/v1/payouts/banks:
+    get:
+      tags:
+      - Payouts
+      summary: List supported Nigerian banks
+      operationId: listBanks
+      responses:
+        "200":
+          description: Bank catalog
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/BanksResponse"
+  /api/v1/payouts/resolve-account:
+    post:
+      tags:
+      - Payouts
+      summary: Resolve a bank account name
+      operationId: resolveAccount
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveAccountRequest"
+            example:
+              bank_code: "058"
+              account_number: "0123456789"
+      responses:
+        "200":
+          description: Resolved account
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/ResolvedBankAccount"
+              example:
+                status: true
+                message: Bank account resolved
+                data:
+                  bank_code: "058"
+                  bank_name: Guaranty Trust Bank (GTBank)
+                  account_number: "0123456789"
+                  account_name: CHIDINMA GRACE OKAFOR
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+  /api/v1/payouts:
+    post:
+      tags:
+      - Payouts
+      summary: Initiate an NGN bank payout
+      description: Requires KYC. Provide `Idempotency-Key` or body field `idempotency_key`. New payouts return 201; idempotent
+        replays return 200.
+      operationId: initiatePayout
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Unique payout key. Required unless `idempotency_key` is sent in the JSON body.
+        schema:
+          type: string
+        example: payout-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InitiatePayoutRequest"
+            example:
+              bank_code: "058"
+              account_number: "0123456789"
+              amount_kobo: 5000000
+              narration: Transfer
+      responses:
+        "201":
+          description: Payout created and debit posted
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/InitiatePayoutResponse"
+        "200":
+          description: Idempotent replay of an existing payout
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/InitiatePayoutResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KycRequired"
+        "409":
+          description: Idempotency key belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorEnvelope"
+              example:
+                status: false
+                message: idempotency_key already used by another user
+                data: null
+        "422":
+          description: Field validation failed or insufficient NGN balance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorEnvelope"
+              examples:
+                validation:
+                  value:
+                    status: false
+                    message: amount_kobo must be greater than zero
+                    data: null
+                insufficientFunds:
+                  value:
+                    status: false
+                    message: insufficient NGN balance for this payout
+                    data: null
+        "502":
+          $ref: "#/components/responses/ProviderError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+    get:
+      tags:
+      - Payouts
+      summary: List user payouts
+      operationId: listPayouts
+      security:
+      - bearerAuth: []
+      responses:
+        "200":
+          description: "Up to 50 payouts, newest first"
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/PayoutsListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  "/api/v1/payouts/{id}":
+    get:
+      tags:
+      - Payouts
+      summary: Get one payout
+      operationId: getPayout
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/HyphenlessId"
+      responses:
+        "200":
+          description: Payout
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/BankPayout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Payout not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorEnvelope"
+              example:
+                status: false
+                message: payout not found
+                data: null
+  /api/v1/webhooks/bank-payout:
+    post:
+      tags:
+      - Webhooks
+      summary: Bank payout webhook
+      description: 'Verifies `X-Webhook-Signature` as hex HMAC-SHA256 of the raw body using `PAYOUT_WEBHOOK_SECRET`.
+
+        `settled` marks the payout settled. `failed` reverses the NGN debit.
+
+        '
+      operationId: bankPayoutWebhook
+      security:
+      - payoutWebhookSignature: []
+      parameters:
+      - $ref: "#/components/parameters/WebhookSignature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankPayoutWebhookEvent"
+            examples:
+              settled:
+                value:
+                  provider_event_id: pwh_settle_001
+                  provider_reference: mock_nip_3c77175913914cafb575c01ba2f347b6
+                  status: settled
+                  failure_reason: null
+              failed:
+                value:
+                  provider_event_id: pwh_fail_002
+                  provider_reference: mock_nip_f5f661d74ec44a5a9eefe145a3ea7bcd
+                  status: failed
+                  failure_reason: Beneficiary bank timeout
+      responses:
+        "200":
+          description: Updated payout
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/BankPayout"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "JWT from verify-email or verify-phone after both channels are verified. Send Authorization: Bearer <token>."
+    cryptoWebhookSignature:
+      type: apiKey
+      in: header
+      name: X-Webhook-Signature
+      description: Hex HMAC-SHA256 of the raw body using CRYPTO_WEBHOOK_SECRET.
+    payoutWebhookSignature:
+      type: apiKey
+      in: header
+      name: X-Webhook-Signature
+      description: Hex HMAC-SHA256 of the raw body using PAYOUT_WEBHOOK_SECRET.
+  headers:
+    XRequestId:
+      description: Request correlation id generated by the server
+      schema:
+        type: string
+        format: uuid
+  parameters:
+    WebhookSignature:
+      name: X-Webhook-Signature
+      in: header
+      required: true
+      description: Lowercase hex HMAC-SHA256 of the raw request body
+      schema:
+        type: string
+      example: 7eaeac8c9eb57c9004d5e76cd5354182e16fdf0c45c383d1bf8b935ae89b526f
+  responses:
+    ValidationError:
+      description: "Field, JSON, or query validation failed"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: invalid email address
+            data: null
+    Unauthorized:
+      description: Missing or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          examples:
+            missingAuth:
+              value:
+                status: false
+                message: missing Authorization header
+                data: null
+            badToken:
+              value:
+                status: false
+                message: invalid or expired access token
+                data: null
+            missingSignature:
+              value:
+                status: false
+                message: missing x-webhook-signature header
+                data: null
+            badSignature:
+              value:
+                status: false
+                message: invalid webhook signature
+                data: null
+    Forbidden:
+      description: Authenticated but not allowed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: email and phone must be verified before submitting BVN
+            data: null
+    KycRequired:
+      description: BVN KYC is required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: complete BVN verification before generating crypto deposit addresses
+            data: null
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: user not found
+            data: null
+    Conflict:
+      description: Conflicting state
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: cannot fail a payout that is already settled
+            data: null
+    ProviderError:
+      description: External provider failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: "external provider error: transfer rejected"
+            data: null
+    DatabaseError:
+      description: Database failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: an internal database error occurred
+            data: null
+    InternalError:
+      description: Unexpected server failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: an internal error occurred
+            data: null
+    DomainValidationError:
+      description: Domain validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: invalid OTP code
+            data: null
+  schemas:
+    ErrorResponse:
+      $ref: "#/components/schemas/ApiErrorEnvelope"
+    HealthResponse:
+      type: object
+      required:
+      - status
+      - service
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: crypto-ngn-backend
+    RegisterRequest:
+      type: object
+      required:
+      - email
+      - phone
+      properties:
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          example: "+2348012345678"
+    VerifyEmailRequest:
+      type: object
+      required:
+      - email
+      - code
+      properties:
+        email:
+          type: string
+        code:
+          type: string
+          example: "238473"
+    VerifyPhoneRequest:
+      type: object
+      required:
+      - phone
+      - code
+      properties:
+        phone:
+          type: string
+        code:
+          type: string
+    ResendOtpRequest:
+      type: object
+      required:
+      - purpose
+      properties:
+        email:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        purpose:
+          type: string
+          enum:
+          - email_verification
+          - phone_verification
+    SubmitBvnRequest:
+      type: object
+      required:
+      - bvn
+      properties:
+        bvn:
+          type: string
+          minLength: 11
+          maxLength: 11
+          example: "22234567891"
+    CreateDepositAddressRequest:
+      type: object
+      required:
+      - asset
+      - network
+      properties:
+        asset:
+          type: string
+        network:
+          type: string
+    SimulateDepositRequest:
+      type: object
+      required:
+      - asset
+      - network
+      - crypto_amount
+      properties:
+        asset:
+          type: string
+        network:
+          type: string
+        crypto_amount:
+          type: string
+        provider_event_id:
+          type: string
+          nullable: true
+    ResolveAccountRequest:
+      type: object
+      required:
+      - bank_code
+      - account_number
+      properties:
+        bank_code:
+          type: string
+        account_number:
+          type: string
+    InitiatePayoutRequest:
+      type: object
+      required:
+      - bank_code
+      - account_number
+      - amount_kobo
+      properties:
+        idempotency_key:
+          type: string
+          nullable: true
+        bank_code:
+          type: string
+        account_number:
+          type: string
+        amount_kobo:
+          type: integer
+          format: int64
+          minimum: 100
+        narration:
+          type: string
+          nullable: true
+    MessageResponse:
+      type: object
+      required:
+      - message
+      properties:
+        message:
+          type: string
+    HyphenlessId:
+      type: string
+      pattern: "^[0-9a-f]{12}7[0-9a-f]{19}$"
+      description: 32-character lowercase hex UUID v7 with no hyphens
+      example: 0193f0a07b7c7d8e9f00112233445566
+    User:
+      type: object
+      required:
+      - id
+      - email
+      - phone
+      - status
+      - email_verified
+      - phone_verified
+      - kyc_verified
+      - created_at
+      - updated_at
+      properties:
+        id:
+          $ref: "#/components/schemas/HyphenlessId"
+        email:
+          type: string
+        phone:
+          type: string
+        first_name:
+          type: string
+          nullable: true
+        last_name:
+          type: string
+          nullable: true
+        middle_name:
+          type: string
+          nullable: true
+        date_of_birth:
+          type: string
+          nullable: true
+        gender:
+          type: string
+          nullable: true
+        status:
+          type: string
+          example: active
+        email_verified:
+          type: boolean
+        phone_verified:
+          type: boolean
+        kyc_verified:
+          type: boolean
+        last_login_at:
+          type: string
+          format: date-time
+          nullable: true
+        email_verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        phone_verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    RegisterResponse:
+      type: object
+      required:
+      - user
+      - message
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        message:
+          type: string
+    VerifyOtpResult:
+      type: object
+      required:
+      - user
+      - access_token
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        access_token:
+          type: string
+          nullable: true
+    KycProfile:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/HyphenlessId"
+        user_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        bvn_last4:
+          type: string
+        first_name:
+          type: string
+        last_name:
+          type: string
+        middle_name:
+          type: string
+          nullable: true
+        date_of_birth:
+          type: string
+        phone_number:
+          type: string
+        gender:
+          type: string
+        provider_reference:
+          type: string
+        verified_at:
+          type: string
+          format: date-time
+    KycProfileResponse:
+      type: object
+      required:
+      - verified
+      - full_name
+      - profile
+      properties:
+        verified:
+          type: boolean
+        full_name:
+          type: string
+        profile:
+          $ref: "#/components/schemas/KycProfile"
+    SupportedCryptoAsset:
+      type: object
+      properties:
+        asset:
+          type: string
+        network:
+          type: string
+        display_name:
+          type: string
+        min_deposit:
+          type: string
+        rate_ngn_per_unit:
+          type: string
+    AssetsResponse:
+      type: object
+      required:
+      - assets
+      properties:
+        assets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupportedCryptoAsset"
+    RateQuote:
+      type: object
+      properties:
+        asset:
+          type: string
+        network:
+          type: string
+        crypto_amount:
+          type: string
+        rate_ngn_per_unit:
+          type: string
+        estimated_ngn_kobo:
+          type: integer
+          format: int64
+        estimated_ngn:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    DepositAddress:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/HyphenlessId"
+        user_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        asset:
+          type: string
+        network:
+          type: string
+        address:
+          type: string
+        memo:
+          type: string
+          nullable: true
+        provider_reference:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    AddressesResponse:
+      type: object
+      required:
+      - addresses
+      properties:
+        addresses:
+          type: array
+          items:
+            $ref: "#/components/schemas/DepositAddress"
+    CryptoDepositRecord:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/HyphenlessId"
+        user_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        deposit_address_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        provider_event_id:
+          type: string
+        asset:
+          type: string
+        network:
+          type: string
+        crypto_amount:
+          type: string
+        tx_hash:
+          type: string
+        rate_ngn_per_unit:
+          type: string
+        ngn_amount_kobo:
+          type: integer
+          format: int64
+        ngn_amount:
+          type: string
+        ledger_transaction_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        status:
+          type: string
+          enum:
+          - converted_and_credited
+        created_at:
+          type: string
+          format: date-time
+    DepositsListResponse:
+      type: object
+      required:
+      - deposits
+      properties:
+        deposits:
+          type: array
+          items:
+            $ref: "#/components/schemas/CryptoDepositRecord"
+    CryptoDepositWebhookEvent:
+      type: object
+      required:
+      - provider_event_id
+      - deposit_address
+      - asset
+      - network
+      - crypto_amount
+      - tx_hash
+      - rate_ngn_per_unit
+      - ngn_amount_kobo
+      properties:
+        provider_event_id:
+          type: string
+        deposit_address:
+          type: string
+        asset:
+          type: string
+        network:
+          type: string
+        crypto_amount:
+          type: string
+        tx_hash:
+          type: string
+        rate_ngn_per_unit:
+          type: string
+        ngn_amount_kobo:
+          type: integer
+          format: int64
+    DepositWebhookResponse:
+      type: object
+      required:
+      - deposit
+      - idempotent_replay
+      properties:
+        deposit:
+          $ref: "#/components/schemas/CryptoDepositRecord"
+        idempotent_replay:
+          type: boolean
+    LedgerEntryView:
+      type: object
+      properties:
+        entry_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        transaction_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        tx_type:
+          type: string
+          enum:
+          - crypto_deposit_credit
+          - bank_payout_debit
+          - bank_payout_reversal
+        direction:
+          type: string
+          enum:
+          - debit
+          - credit
+        amount_kobo:
+          type: integer
+          format: int64
+        amount_ngn:
+          type: string
+        reference:
+          type: string
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    DashboardView:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        kyc_profile:
+          allOf:
+          - $ref: "#/components/schemas/KycProfile"
+          nullable: true
+        ngn_balance_kobo:
+          type: integer
+          format: int64
+        ngn_balance:
+          type: string
+        crypto_custody_policy:
+          type: string
+          example: zero_custody_instant_ngn_conversion
+        supported_crypto_assets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupportedCryptoAsset"
+        recent_transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerEntryView"
+    BankInfo:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+    BanksResponse:
+      type: object
+      required:
+      - banks
+      properties:
+        banks:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankInfo"
+    ResolvedBankAccount:
+      type: object
+      properties:
+        bank_code:
+          type: string
+        bank_name:
+          type: string
+        account_number:
+          type: string
+        account_name:
+          type: string
+    BankPayout:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/HyphenlessId"
+        user_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        idempotency_key:
+          type: string
+        bank_code:
+          type: string
+        bank_name:
+          type: string
+        account_number:
+          type: string
+        account_name:
+          type: string
+        amount_kobo:
+          type: integer
+          format: int64
+        amount_ngn:
+          type: string
+        narration:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - processing
+          - settled
+          - failed_reversed
+        provider_reference:
+          type: string
+          nullable: true
+        failure_reason:
+          type: string
+          nullable: true
+        debit_ledger_tx_id:
+          $ref: "#/components/schemas/HyphenlessId"
+        reversal_ledger_tx_id:
+          allOf:
+          - $ref: "#/components/schemas/HyphenlessId"
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    InitiatePayoutResponse:
+      type: object
+      required:
+      - payout
+      - idempotent_replay
+      properties:
+        payout:
+          $ref: "#/components/schemas/BankPayout"
+        idempotent_replay:
+          type: boolean
+    PayoutsListResponse:
+      type: object
+      required:
+      - payouts
+      properties:
+        payouts:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankPayout"
+    BankPayoutWebhookEvent:
+      type: object
+      required:
+      - provider_event_id
+      - provider_reference
+      - status
+      properties:
+        provider_event_id:
+          type: string
+        provider_reference:
+          type: string
+        status:
+          type: string
+          enum:
+          - settled
+          - failed
+        failure_reason:
+          type: string
+          nullable: true
+    ApiSuccessEnvelope:
+      type: object
+      required:
+      - status
+      - message
+      - data
+      properties:
+        status:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          nullable: true
+    ApiErrorEnvelope:
+      type: object
+      required:
+      - status
+      - message
+      - data
+      properties:
+        status:
+          type: boolean
+          example: false
+        message:
+          type: string
+        data:
+          nullable: true
+          example: null

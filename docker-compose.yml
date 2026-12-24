@@ -7,8 +7,24 @@ services:
       - .env.example
     environment:
       DATABASE_URL: sqlite:///data/crypto_ngn.db?mode=rwc
+      CACHE_DRIVER: redis
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
     volumes:
       - api_data:/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
     restart: unless-stopped
 
   # Included for production PostgreSQL deployments (see migrations_postgres/)

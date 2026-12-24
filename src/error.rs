@@ -3,12 +3,17 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use serde::Serialize;
+use serde_json::json;
+
+use crate::api::response::ApiResponse;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("{0}")]
     Validation(String),
+
+    #[error("Validation failed")]
+    FieldValidation(serde_json::Value),
 
     #[error("{0}")]
     Unauthorized(String),
@@ -38,21 +43,11 @@ pub enum AppError {
     Internal(String),
 }
 
-#[derive(Debug, Serialize)]
-struct ErrorEnvelope {
-    error: ErrorBody,
-}
-
-#[derive(Debug, Serialize)]
-struct ErrorBody {
-    code: &'static str,
-    message: String,
-}
-
 impl AppError {
     pub fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
             Self::Validation(_) => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR"),
+            Self::FieldValidation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_ERROR"),
             Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
             Self::KycRequired(_) => (StatusCode::FORBIDDEN, "KYC_REQUIRED"),
@@ -69,25 +64,26 @@ impl AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, code) = self.status_and_code();
-        let message = match &self {
+        let (message, errors) = match &self {
+            Self::FieldValidation(errors) => ("Validation failed".to_string(), errors.clone()),
             Self::Database(err) => {
                 tracing::error!(error = %err, "database error");
-                "an internal database error occurred".to_string()
+                (
+                    "an internal database error occurred".to_string(),
+                    json!({ "code": [code] }),
+                )
             }
             Self::Internal(msg) => {
                 tracing::error!(error = %msg, "internal error");
-                "an internal error occurred".to_string()
+                (
+                    "an internal error occurred".to_string(),
+                    json!({ "code": [code] }),
+                )
             }
-            other => other.to_string(),
+            other => (other.to_string(), json!({ "code": [code] })),
         };
 
-        (
-            status,
-            Json(ErrorEnvelope {
-                error: ErrorBody { code, message },
-            }),
-        )
-            .into_response()
+        (status, Json(ApiResponse::<()>::error(message, errors))).into_response()
     }
 }
 

@@ -2,7 +2,7 @@
 
 A scalable, best-practices Rust backend for **instant crypto-to-NGN conversion (zero crypto custody)** and **NGN bank payouts**, built with **Axum**, **Tokio**, **SQLx**, and a **double-entry NGN ledger**.
 
-Every external dependency (Email OTP, SMS OTP, BVN KYC, Crypto Off-Ramp, NGN Bank Payouts, Cache) is a **contract** in `src/providers/traits.rs`. A Laravel-style **manager** in `src/providers/manager.rs` registers named drivers for each contract and resolves the active driver from config or at runtime. Mock implementations live in `src/providers/mocks.rs`. The default cache driver is in-memory (`src/providers/cache.rs`).
+Every external dependency (Email OTP, SMS OTP, BVN KYC, Crypto Off-Ramp, NGN Bank Payouts, Cache) is a **contract** in `src/providers/traits.rs`. A Laravel-style **manager** in `src/providers/manager.rs` registers named drivers for each contract and resolves the active driver from config or at runtime. Mock implementations live in `src/providers/mocks.rs`. The default cache driver is in-memory (`src/providers/cache.rs`). Set `CACHE_DRIVER=redis` and `REDIS_URL` to use the Redis driver.
 
 API reference: [`docs/API.md`](docs/API.md)  
 OpenAPI 3.0 spec (Postman / Insomnia / Swagger UI): [`docs/openapi.yaml`](docs/openapi.yaml)
@@ -30,18 +30,21 @@ src/
 ├── main.rs               # Entrypoint, tracing, server boot
 ├── lib.rs                # AppState wiring & router export
 ├── config.rs             # Environment configuration
-├── error.rs              # Structured JSON error responses { "error": { "code", "message" } }
+├── error.rs              # Global API envelope { status, message, data, errors }
 ├── domain/               # Money (Kobo), User/KYC, Ledger, Crypto, Payout domain types
 ├── providers/
 │   ├── traits.rs         # Provider contracts (Email, SMS, BVN, CryptoOffRamp, BankPayout, Cache)
 │   ├── manager.rs        # Thread-safe ProviderManager + driver type aliases
-│   ├── cache.rs          # In-memory TTL cache driver
+│   ├── cache.rs          # In-memory and Redis TTL cache drivers
 │   ├── mocks.rs          # Deterministic mocks + HMAC-SHA256 webhook verification
 │   └── mod.rs            # ProviderRegistry holding one manager per feature
 ├── repo/                 # SQLx repositories (users, double-entry ledger, crypto, payouts)
 ├── services/             # Business logic (auth, otp_store, kyc, dashboard, deposits, payouts)
 └── api/
     ├── dto/              # Request/response DTOs grouped by auth, kyc, dashboard, deposits, payouts
+    ├── response.rs       # Standard ApiResponse envelope
+    ├── validation.rs     # Field-level validators and field-keyed error maps
+    ├── extract.rs        # JSON/query extractors that return 422 envelopes
     └── routes/           # Axum handlers grouped by the same domains
 docs/
 ├── API.md                # Human-readable endpoint documentation
@@ -154,7 +157,8 @@ Default local values:
 | `BVN_DRIVER` | Active BVN driver. Default `mock`. Registered demo drivers: `mock`, `mock_alt`. |
 | `CRYPTO_DRIVER` | Active crypto off-ramp driver. Default `mock`. |
 | `PAYOUT_DRIVER` | Active bank payout driver. Default `mock`. |
-| `CACHE_DRIVER` | Active cache driver. Default `memory`. A Redis driver slot is reserved (`REDIS_URL`) and is not implemented yet. |
+| `CACHE_DRIVER` | Active cache driver. Default `memory`. Set `redis` to use `RedisCacheProvider`. |
+| `REDIS_URL` | Redis connection URL, for example `redis://127.0.0.1:6379`. Required when `CACHE_DRIVER=redis`. If set, the Redis driver is also registered alongside `memory`. |
 | `RUST_LOG` | Log filter. Mock OTP codes are printed at `info`. |
 
 SQLite migrations run automatically on startup. You do not need a separate database server for local use.
@@ -196,10 +200,15 @@ curl -s http://localhost:8080/ready
 Expected health body:
 
 ```json
-{ "status": "ok", "service": "crypto-ngn-backend" }
+{
+  "status": true,
+  "message": "Service is healthy",
+  "data": { "status": "ok", "service": "crypto-ngn-backend" },
+  "errors": null
+}
 ```
 
-`/ready` returns `"status": "ready"` when SQLite is reachable.
+`/ready` returns `data.status` `"ready"` when SQLite is reachable. Every endpoint uses the same `{ status, message, data, errors }` envelope.
 
 ### 7. Run tests
 
@@ -209,7 +218,7 @@ Stop the server first if you want a clean terminal, or use another terminal:
 cargo test
 ```
 
-This runs unit tests and the HTTP end-to-end suite in `tests/end_to_end.rs` against an in-memory SQLite database.
+This runs unit tests and the HTTP end-to-end suite in `tests/end_to_end.rs` against an in-memory SQLite database and the in-memory cache. Tests do not require a live Redis server.
 
 Optional extra checks:
 
@@ -226,7 +235,7 @@ Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windo
 docker compose up --build
 ```
 
-The API listens on `http://localhost:8080`. Compose uses `.env.example` and stores the SQLite file in the `api_data` volume.
+The API listens on `http://localhost:8080`. Compose starts `redis:7-alpine`, sets `CACHE_DRIVER=redis` and `REDIS_URL=redis://redis:6379`, and stores the SQLite file in the `api_data` volume.
 
 Check health:
 
@@ -263,7 +272,7 @@ Each external feature uses a contract + manager pair:
 | Bank payouts | `BankPayoutProvider` | `BankPayoutManager` | `PAYOUT_DRIVER` |
 | Cache | `CacheProvider` | `CacheManager` | `CACHE_DRIVER` |
 
-Email, SMS, BVN, crypto, and payout env vars default to `mock`. `CACHE_DRIVER` defaults to `memory`. Services resolve the active driver through the manager:
+Email, SMS, BVN, crypto, and payout env vars default to `mock`. `CACHE_DRIVER` defaults to `memory`. The `memory` cache driver is always registered so local `cargo test` runs without Redis. When `REDIS_URL` is set, or when `CACHE_DRIVER=redis`, `RedisCacheProvider` is registered as `redis`. Services resolve the active driver through the manager:
 
 ```rust
 self.providers.bvn.default()?.lookup_bvn(bvn).await?;
@@ -385,7 +394,7 @@ curl -s -X POST http://localhost:8080/api/v1/auth/verify-email \
 
 TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/verify-phone \
   -H "Content-Type: application/json" \
-  -d '{"phone":"+2348012345678","code":"<SMS_OTP>"}' | jq -r '.access_token')
+  -d '{"phone":"+2348012345678","code":"<SMS_OTP>"}' | jq -r '.data.access_token')
 
 # 3. Submit BVN
 curl -s -X POST http://localhost:8080/api/v1/kyc/bvn \

@@ -16,7 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = AppConfig::from_env();
-    let providers = ProviderRegistry::mocked(&config);
+    let providers = ProviderRegistry::mocked(&config).await?;
     let state = AppState::new(config.clone(), providers).await?;
     let app = build_router(state);
 

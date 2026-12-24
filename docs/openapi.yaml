@@ -5,7 +5,10 @@ info:
   description: |
     Instant crypto-to-NGN conversion with zero crypto custody, plus NGN bank payouts.
 
-    Application errors use `{ "error": { "code", "message" } }`.
+    Every HTTP response uses `{ status, message, data, errors }`.
+    Success responses set `status: true`, put the payload in `data`, and set `errors: null`.
+    Field validation failures return 422 with `message: Validation failed` and a field-keyed `errors` map.
+    Domain errors keep their HTTP status and set `errors: { code: [ERROR_CODE] }`.
     Primary IDs are 32-character lowercase hex UUIDs with no hyphens.
     OTP codes are encrypted with AES-256-GCM and stored in the cache with a TTL.
     Import this file into Postman, Insomnia, or Swagger UI.
@@ -17,21 +20,22 @@ info:
   contact:
     name: Crypto-to-NGN Backend
 servers:
-  - url: http://localhost:8080
-    description: Local development
+- url: "http://localhost:8080"
+  description: Local development
 tags:
-  - name: Health
-  - name: Auth
-  - name: KYC
-  - name: Dashboard
-  - name: Deposits
-  - name: Payouts
-  - name: Webhooks
-  - name: Dev
+- name: Health
+- name: Auth
+- name: KYC
+- name: Dashboard
+- name: Deposits
+- name: Payouts
+- name: Webhooks
+- name: Dev
 paths:
   /health:
     get:
-      tags: [Health]
+      tags:
+      - Health
       summary: Liveness probe
       operationId: getHealth
       responses:
@@ -43,13 +47,23 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/HealthResponse"
               example:
-                status: ok
-                service: crypto-ngn-backend
+                status: true
+                message: Service is healthy
+                data:
+                  status: ok
+                  service: crypto-ngn-backend
+                errors: null
   /ready:
     get:
-      tags: [Health]
+      tags:
+      - Health
       summary: Readiness probe
       description: Checks database connectivity with `SELECT 1`.
       operationId: getReady
@@ -62,17 +76,28 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/HealthResponse"
               example:
-                status: ready
-                service: crypto-ngn-backend
+                status: true
+                message: Service is ready
+                data:
+                  status: ready
+                  service: crypto-ngn-backend
+                errors: null
         "500":
           $ref: "#/components/responses/DatabaseError"
   /api/v1/auth/register:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Register with email and phone
-      description: Creates the user and NGN ledger account, then sends email and SMS OTPs. OTPs are stored encrypted in the cache with a TTL.
+      description: "Creates the user and NGN ledger account, then sends email and SMS OTPs. OTPs are stored encrypted in the\
+        \ cache with a TTL."
       operationId: register
       requestBody:
         required: true
@@ -89,44 +114,57 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RegisterResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/RegisterResponse"
               example:
-                user:
-                  id: 2e3446939e034af6bc3a6f66935ae147
-                  email: user@example.com
-                  phone: "+2348012345678"
-                  first_name: null
-                  last_name: null
-                  middle_name: null
-                  date_of_birth: null
-                  gender: null
-                  status: active
-                  email_verified: false
-                  phone_verified: false
-                  kyc_verified: false
-                  last_login_at: null
-                  email_verified_at: null
-                  phone_verified_at: null
-                  created_at: "2026-12-24T21:29:28.318194647Z"
-                  updated_at: "2026-12-24T21:29:28.318194647Z"
+                status: true
                 message: Verification OTPs sent to email and phone number
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                data:
+                  user:
+                    id: 2e3446939e034af6bc3a6f66935ae147
+                    email: user@example.com
+                    phone: "+2348012345678"
+                    first_name: null
+                    last_name: null
+                    middle_name: null
+                    date_of_birth: null
+                    gender: null
+                    status: active
+                    email_verified: false
+                    phone_verified: false
+                    kyc_verified: false
+                    last_login_at: null
+                    email_verified_at: null
+                    phone_verified_at: null
+                    created_at: "2026-12-24T21:29:28.318194647Z"
+                    updated_at: "2026-12-24T21:29:28.318194647Z"
+                  message: Verification OTPs sent to email and phone number
+                errors: null
         "409":
           description: Email or phone already registered
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ApiErrorEnvelope"
               example:
-                error:
-                  code: CONFLICT
-                  message: a user with that email or phone number already exists
+                status: false
+                message: a user with that email or phone number already exists
+                data: null
+                errors:
+                  code:
+                  - CONFLICT
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /api/v1/auth/verify-email:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Verify email OTP
-      description: Decrypts the cached email OTP, deletes it on success, and returns a JWT only when phone is already verified.
+      description: "Decrypts the cached email OTP, deletes it on success, and returns a JWT only when phone is already verified."
       operationId: verifyEmail
       requestBody:
         required: true
@@ -143,36 +181,48 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VerifyOtpResult"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/VerifyOtpResult"
               example:
-                user:
-                  id: 2e3446939e034af6bc3a6f66935ae147
-                  email: user@example.com
-                  phone: "+2348012345678"
-                  first_name: null
-                  last_name: null
-                  middle_name: null
-                  date_of_birth: null
-                  gender: null
-                  status: active
-                  email_verified: true
-                  phone_verified: false
-                  kyc_verified: false
-                  last_login_at: null
-                  email_verified_at: "2026-12-24T21:29:34.510931242Z"
-                  phone_verified_at: null
-                  created_at: "2026-12-24T21:29:28.318194647Z"
-                  updated_at: "2026-12-24T21:29:34.510931242Z"
-                access_token: null
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                status: true
+                message: Email verified
+                data:
+                  user:
+                    id: 2e3446939e034af6bc3a6f66935ae147
+                    email: user@example.com
+                    phone: "+2348012345678"
+                    first_name: null
+                    last_name: null
+                    middle_name: null
+                    date_of_birth: null
+                    gender: null
+                    status: active
+                    email_verified: true
+                    phone_verified: false
+                    kyc_verified: false
+                    last_login_at: null
+                    email_verified_at: "2026-12-24T21:29:34.510931242Z"
+                    phone_verified_at: null
+                    created_at: "2026-12-24T21:29:28.318194647Z"
+                    updated_at: "2026-12-24T21:29:34.510931242Z"
+                  access_token: null
+                errors: null
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
   /api/v1/auth/verify-phone:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Verify phone OTP
-      description: Decrypts the cached phone OTP, deletes it on success, and returns a JWT when email is already verified.
+      description: "Decrypts the cached phone OTP, deletes it on success, and returns a JWT when email is already verified."
       operationId: verifyPhone
       requestBody:
         required: true
@@ -189,34 +239,46 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VerifyOtpResult"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/VerifyOtpResult"
               example:
-                user:
-                  id: 2e3446939e034af6bc3a6f66935ae147
-                  email: user@example.com
-                  phone: "+2348012345678"
-                  first_name: null
-                  last_name: null
-                  middle_name: null
-                  date_of_birth: null
-                  gender: null
-                  status: active
-                  email_verified: true
-                  phone_verified: true
-                  kyc_verified: false
-                  last_login_at: "2026-12-24T21:29:34.548705720Z"
-                  email_verified_at: "2026-12-24T21:29:34.510931242Z"
-                  phone_verified_at: "2026-12-24T21:29:34.548705720Z"
-                  created_at: "2026-12-24T21:29:28.318194647Z"
-                  updated_at: "2026-12-24T21:29:34.548705720Z"
-                access_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.example.signature
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                status: true
+                message: Phone verified
+                data:
+                  user:
+                    id: 2e3446939e034af6bc3a6f66935ae147
+                    email: user@example.com
+                    phone: "+2348012345678"
+                    first_name: null
+                    last_name: null
+                    middle_name: null
+                    date_of_birth: null
+                    gender: null
+                    status: active
+                    email_verified: true
+                    phone_verified: true
+                    kyc_verified: false
+                    last_login_at: "2026-12-24T21:29:34.548705720Z"
+                    email_verified_at: "2026-12-24T21:29:34.510931242Z"
+                    phone_verified_at: "2026-12-24T21:29:34.548705720Z"
+                    created_at: "2026-12-24T21:29:28.318194647Z"
+                    updated_at: "2026-12-24T21:29:34.548705720Z"
+                  access_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.example.signature
+                errors: null
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
   /api/v1/auth/resend-otp:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Resend an OTP
       operationId: resendOtp
       requestBody:
@@ -240,21 +302,31 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MessageResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/MessageResponse"
               example:
+                status: true
                 message: OTP resent successfully
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                data:
+                  message: OTP resent successfully
+                errors: null
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /api/v1/kyc/bvn:
     post:
-      tags: [KYC]
+      tags:
+      - KYC
       summary: Submit BVN for KYC
       description: Requires a JWT and verified email plus phone. Raw BVN is not stored.
       operationId: submitBvn
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -269,24 +341,31 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/KycProfileResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/KycProfileResponse"
               example:
-                verified: true
-                full_name: Ibrahim Musa Suleiman
-                profile:
-                  id: c1a2b3c4d5e6f708192a3b4c5d6e7f80
-                  user_id: 2e3446939e034af6bc3a6f66935ae147
-                  bvn_last4: "7891"
-                  first_name: Ibrahim
-                  last_name: Suleiman
-                  middle_name: Musa
-                  date_of_birth: "1991-02-22"
-                  phone_number: "+2348035557891"
-                  gender: Male
-                  provider_reference: mock_bvn_9e6b8ea4fa08
-                  verified_at: "2026-12-24T21:29:34.741997612Z"
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                status: true
+                message: BVN verified
+                data:
+                  verified: true
+                  full_name: Ibrahim Musa Suleiman
+                  profile:
+                    id: c1a2b3c4d5e6f708192a3b4c5d6e7f80
+                    user_id: 2e3446939e034af6bc3a6f66935ae147
+                    bvn_last4: "7891"
+                    first_name: Ibrahim
+                    last_name: Suleiman
+                    middle_name: Musa
+                    date_of_birth: '1991-02-22'
+                    phone_number: "+2348035557891"
+                    gender: Male
+                    provider_reference: mock_bvn_9e6b8ea4fa08
+                    verified_at: "2026-12-24T21:29:34.741997612Z"
+                errors: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -298,25 +377,36 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ApiErrorEnvelope"
               example:
-                error:
-                  code: CONFLICT
-                  message: this BVN is already linked to another account
+                status: false
+                message: this BVN is already linked to another account
+                data: null
+                errors:
+                  code:
+                  - CONFLICT
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /api/v1/kyc/profile:
     get:
-      tags: [KYC]
+      tags:
+      - KYC
       summary: Get saved KYC profile
       operationId: getKycProfile
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
         "200":
           description: Saved KYC profile
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/KycProfileResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/KycProfileResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -324,32 +414,42 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ApiErrorEnvelope"
               example:
-                error:
-                  code: NOT_FOUND
-                  message: KYC profile not found; submit BVN first
+                status: false
+                message: KYC profile not found; submit BVN first
+                data: null
+                errors:
+                  code:
+                  - NOT_FOUND
   /api/v1/dashboard:
     get:
-      tags: [Dashboard]
+      tags:
+      - Dashboard
       summary: Get dashboard
       operationId: getDashboard
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
         "200":
-          description: Profile, KYC, NGN balance, assets, and recent ledger entries
+          description: "Profile, KYC, NGN balance, assets, and recent ledger entries"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DashboardView"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DashboardView"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/v1/deposits/assets:
     get:
-      tags: [Deposits]
+      tags:
+      - Deposits
       summary: List supported crypto assets
       operationId: listDepositAssets
       responses:
@@ -358,56 +458,74 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AssetsResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/AssetsResponse"
   /api/v1/deposits/quote:
     get:
-      tags: [Deposits]
+      tags:
+      - Deposits
       summary: Quote instant NGN conversion
       operationId: quoteDeposit
       parameters:
-        - name: asset
-          in: query
-          required: true
-          schema:
-            type: string
-          example: USDT
-        - name: network
-          in: query
-          required: true
-          schema:
-            type: string
-          example: TRC20
-        - name: amount
-          in: query
-          required: true
-          schema:
-            type: string
-          example: "100.00"
+      - name: asset
+        in: query
+        required: true
+        schema:
+          type: string
+        example: USDT
+      - name: network
+        in: query
+        required: true
+        schema:
+          type: string
+        example: TRC20
+      - name: amount
+        in: query
+        required: true
+        schema:
+          type: string
+        example: '100.00'
       responses:
         "200":
           description: Conversion quote
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RateQuote"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/RateQuote"
               example:
-                asset: USDT
-                network: TRC20
-                crypto_amount: "100.00"
-                rate_ngn_per_unit: "1580.00"
-                estimated_ngn_kobo: 15800000
-                estimated_ngn: "158000.00"
-                expires_at: "2026-12-24T21:31:28.542549636Z"
-        "400":
+                status: true
+                message: Conversion quote generated
+                data:
+                  asset: USDT
+                  network: TRC20
+                  crypto_amount: '100.00'
+                  rate_ngn_per_unit: '1580.00'
+                  estimated_ngn_kobo: 15800000
+                  estimated_ngn: '158000.00'
+                  expires_at: "2026-12-24T21:31:28.542549636Z"
+                errors: null
+        "422":
           $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
   /api/v1/deposits/addresses:
     post:
-      tags: [Deposits]
+      tags:
+      - Deposits
       summary: Create or fetch a deposit address
       description: Requires KYC. Returns the existing address for the same asset/network. Always responds with 201.
       operationId: createDepositAddress
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -423,65 +541,91 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DepositAddress"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DepositAddress"
               example:
-                id: ae1675161a1848d7a2c41266c0f4aa00
-                user_id: 2e3446939e034af6bc3a6f66935ae147
-                asset: USDT
-                network: TRC20
-                address: TDE0F015945491A00EDCDDF56E880F7AA8
-                memo: null
-                provider_reference: mock_addr_de0f01594549
-                created_at: "2026-12-24T21:29:34.847189063Z"
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                status: true
+                message: Deposit address ready
+                data:
+                  id: ae1675161a1848d7a2c41266c0f4aa00
+                  user_id: 2e3446939e034af6bc3a6f66935ae147
+                  asset: USDT
+                  network: TRC20
+                  address: TDE0F015945491A00EDCDDF56E880F7AA8
+                  memo: null
+                  provider_reference: mock_addr_de0f01594549
+                  created_at: "2026-12-24T21:29:34.847189063Z"
+                errors: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/KycRequired"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
     get:
-      tags: [Deposits]
+      tags:
+      - Deposits
       summary: List deposit addresses
       operationId: listDepositAddresses
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
         "200":
           description: User deposit addresses
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AddressesResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/AddressesResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
   /api/v1/deposits:
     get:
-      tags: [Deposits]
+      tags:
+      - Deposits
       summary: List converted deposits
       operationId: listDeposits
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
         "200":
-          description: Up to 50 deposits, newest first
+          description: "Up to 50 deposits, newest first"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DepositsListResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DepositsListResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
   /api/v1/webhooks/crypto-deposit:
     post:
-      tags: [Webhooks]
+      tags:
+      - Webhooks
       summary: Crypto deposit webhook
-      description: |
-        Verifies `X-Webhook-Signature` as hex HMAC-SHA256 of the raw body using `CRYPTO_WEBHOOK_SECRET`.
+      description: 'Verifies `X-Webhook-Signature` as hex HMAC-SHA256 of the raw body using `CRYPTO_WEBHOOK_SECRET`.
+
         Idempotent on `provider_event_id`. Credits NGN immediately.
+
+        '
       operationId: cryptoDepositWebhook
       security:
-        - cryptoWebhookSignature: []
+      - cryptoWebhookSignature: []
       parameters:
-        - $ref: "#/components/parameters/WebhookSignature"
+      - $ref: "#/components/parameters/WebhookSignature"
       requestBody:
         required: true
         content:
@@ -493,31 +637,37 @@ paths:
               deposit_address: TDE0F015945491A00EDCDDF56E880F7AA8
               asset: USDT
               network: TRC20
-              crypto_amount: "100.00"
-              tx_hash: 0xabc123def456
-              rate_ngn_per_unit: "1580.00"
+              crypto_amount: '100.00'
+              tx_hash: 188846018851926
+              rate_ngn_per_unit: '1580.00'
               ngn_amount_kobo: 15800000
       responses:
         "200":
-          description: Deposit converted and credited, or idempotent replay
+          description: "Deposit converted and credited, or idempotent replay"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DepositWebhookResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DepositWebhookResponse"
         "400":
-          $ref: "#/components/responses/ValidationError"
+          $ref: "#/components/responses/DomainValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/v1/dev/simulate-deposit:
     post:
-      tags: [Dev]
+      tags:
+      - Dev
       summary: Simulate an incoming crypto deposit
       description: Available only when `ALLOW_DEV_ENDPOINTS` is true. Requires KYC.
       operationId: simulateDeposit
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -527,7 +677,7 @@ paths:
             example:
               asset: BTC
               network: BITCOIN
-              crypto_amount: "0.01"
+              crypto_amount: '0.01'
               provider_event_id: sim_evt_btc_001
       responses:
         "200":
@@ -535,9 +685,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DepositWebhookResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/DepositWebhookResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -545,21 +698,32 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ApiErrorEnvelope"
               examples:
                 kyc:
                   value:
-                    error:
-                      code: KYC_REQUIRED
-                      message: complete BVN verification before generating crypto deposit addresses
+                    status: false
+                    message: complete BVN verification before generating crypto deposit addresses
+                    data: null
+                    errors:
+                      code:
+                      - KYC_REQUIRED
                 disabled:
                   value:
-                    error:
-                      code: FORBIDDEN
-                      message: dev simulation endpoints are disabled
+                    status: false
+                    message: dev simulation endpoints are disabled
+                    data: null
+                    errors:
+                      code:
+                      - FORBIDDEN
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
   /api/v1/payouts/banks:
     get:
-      tags: [Payouts]
+      tags:
+      - Payouts
       summary: List supported Nigerian banks
       operationId: listBanks
       responses:
@@ -568,14 +732,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BanksResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/BanksResponse"
   /api/v1/payouts/resolve-account:
     post:
-      tags: [Payouts]
+      tags:
+      - Payouts
       summary: Resolve a bank account name
       operationId: resolveAccount
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -591,34 +761,47 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResolvedBankAccount"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/ResolvedBankAccount"
               example:
-                bank_code: "058"
-                bank_name: Guaranty Trust Bank (GTBank)
-                account_number: "0123456789"
-                account_name: CHIDINMA GRACE OKAFOR
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                status: true
+                message: Bank account resolved
+                data:
+                  bank_code: "058"
+                  bank_name: Guaranty Trust Bank (GTBank)
+                  account_number: "0123456789"
+                  account_name: CHIDINMA GRACE OKAFOR
+                errors: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
   /api/v1/payouts:
     post:
-      tags: [Payouts]
+      tags:
+      - Payouts
       summary: Initiate an NGN bank payout
-      description: Requires KYC. Provide `Idempotency-Key` or body field `idempotency_key`. New payouts return 201; idempotent replays return 200.
+      description: Requires KYC. Provide `Idempotency-Key` or body field `idempotency_key`. New payouts return 201; idempotent
+        replays return 200.
       operationId: initiatePayout
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - name: Idempotency-Key
-          in: header
-          required: false
-          description: Unique payout key. Required unless `idempotency_key` is sent in the JSON body.
-          schema:
-            type: string
-          example: payout-001
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Unique payout key. Required unless `idempotency_key` is sent in the JSON body.
+        schema:
+          type: string
+        example: payout-001
       requestBody:
         required: true
         content:
@@ -636,15 +819,23 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/InitiatePayoutResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/InitiatePayoutResponse"
         "200":
           description: Idempotent replay of an existing payout
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/InitiatePayoutResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/InitiatePayoutResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -654,58 +845,88 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ApiErrorEnvelope"
               example:
-                error:
-                  code: CONFLICT
-                  message: idempotency_key already used by another user
+                status: false
+                message: idempotency_key already used by another user
+                data: null
+                errors:
+                  code:
+                  - CONFLICT
         "422":
-          description: Insufficient NGN balance
+          description: Field validation failed or insufficient NGN balance
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              example:
-                error:
-                  code: INSUFFICIENT_FUNDS
-                  message: insufficient NGN balance for this payout
+                $ref: "#/components/schemas/ApiErrorEnvelope"
+              examples:
+                validation:
+                  value:
+                    status: false
+                    message: Validation failed
+                    data: null
+                    errors:
+                      amount_kobo:
+                      - amount_kobo must be greater than zero
+                insufficientFunds:
+                  value:
+                    status: false
+                    message: insufficient NGN balance for this payout
+                    data: null
+                    errors:
+                      code:
+                      - INSUFFICIENT_FUNDS
         "502":
           $ref: "#/components/responses/ProviderError"
+        "400":
+          $ref: "#/components/responses/DomainValidationError"
     get:
-      tags: [Payouts]
+      tags:
+      - Payouts
       summary: List user payouts
       operationId: listPayouts
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
         "200":
-          description: Up to 50 payouts, newest first
+          description: "Up to 50 payouts, newest first"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PayoutsListResponse"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/PayoutsListResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
-  /api/v1/payouts/{id}:
+  "/api/v1/payouts/{id}":
     get:
-      tags: [Payouts]
+      tags:
+      - Payouts
       summary: Get one payout
       operationId: getPayout
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            $ref: "#/components/schemas/HyphenlessId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/HyphenlessId"
       responses:
         "200":
           description: Payout
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BankPayout"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/BankPayout"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -715,23 +936,29 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ApiErrorEnvelope"
               example:
-                error:
-                  code: NOT_FOUND
-                  message: payout not found
+                status: false
+                message: payout not found
+                data: null
+                errors:
+                  code:
+                  - NOT_FOUND
   /api/v1/webhooks/bank-payout:
     post:
-      tags: [Webhooks]
+      tags:
+      - Webhooks
       summary: Bank payout webhook
-      description: |
-        Verifies `X-Webhook-Signature` as hex HMAC-SHA256 of the raw body using `PAYOUT_WEBHOOK_SECRET`.
+      description: 'Verifies `X-Webhook-Signature` as hex HMAC-SHA256 of the raw body using `PAYOUT_WEBHOOK_SECRET`.
+
         `settled` marks the payout settled. `failed` reverses the NGN debit.
+
+        '
       operationId: bankPayoutWebhook
       security:
-        - payoutWebhookSignature: []
+      - payoutWebhookSignature: []
       parameters:
-        - $ref: "#/components/parameters/WebhookSignature"
+      - $ref: "#/components/parameters/WebhookSignature"
       requestBody:
         required: true
         content:
@@ -757,9 +984,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BankPayout"
+                allOf:
+                - $ref: "#/components/schemas/ApiSuccessEnvelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "#/components/schemas/BankPayout"
         "400":
-          $ref: "#/components/responses/ValidationError"
+          $ref: "#/components/responses/DomainValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -800,139 +1032,169 @@ components:
       example: 7eaeac8c9eb57c9004d5e76cd5354182e16fdf0c45c383d1bf8b935ae89b526f
   responses:
     ValidationError:
-      description: Request failed validation
+      description: "Field, JSON, or query validation failed"
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
-            error:
-              code: VALIDATION_ERROR
-              message: invalid email address
+            status: false
+            message: Validation failed
+            data: null
+            errors:
+              email:
+              - invalid email address
     Unauthorized:
       description: Missing or invalid credentials
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           examples:
             missingAuth:
               value:
-                error:
-                  code: UNAUTHORIZED
-                  message: missing Authorization header
+                status: false
+                message: missing Authorization header
+                data: null
+                errors:
+                  code:
+                  - UNAUTHORIZED
             badToken:
               value:
-                error:
-                  code: UNAUTHORIZED
-                  message: invalid or expired access token
+                status: false
+                message: invalid or expired access token
+                data: null
+                errors:
+                  code:
+                  - UNAUTHORIZED
             missingSignature:
               value:
-                error:
-                  code: UNAUTHORIZED
-                  message: missing x-webhook-signature header
+                status: false
+                message: missing x-webhook-signature header
+                data: null
+                errors:
+                  code:
+                  - UNAUTHORIZED
             badSignature:
               value:
-                error:
-                  code: UNAUTHORIZED
-                  message: invalid webhook signature
+                status: false
+                message: invalid webhook signature
+                data: null
+                errors:
+                  code:
+                  - UNAUTHORIZED
     Forbidden:
       description: Authenticated but not allowed
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
-            error:
-              code: FORBIDDEN
-              message: email and phone must be verified before submitting BVN
+            status: false
+            message: email and phone must be verified before submitting BVN
+            data: null
+            errors:
+              code:
+              - FORBIDDEN
     KycRequired:
       description: BVN KYC is required
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
-            error:
-              code: KYC_REQUIRED
-              message: complete BVN verification before generating crypto deposit addresses
+            status: false
+            message: complete BVN verification before generating crypto deposit addresses
+            data: null
+            errors:
+              code:
+              - KYC_REQUIRED
     NotFound:
       description: Resource not found
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
-            error:
-              code: NOT_FOUND
-              message: user not found
+            status: false
+            message: user not found
+            data: null
+            errors:
+              code:
+              - NOT_FOUND
     Conflict:
       description: Conflicting state
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
-            error:
-              code: CONFLICT
-              message: cannot fail a payout that is already settled
+            status: false
+            message: cannot fail a payout that is already settled
+            data: null
+            errors:
+              code:
+              - CONFLICT
     ProviderError:
       description: External provider failure
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
-            error:
-              code: PROVIDER_ERROR
-              message: "external provider error: transfer rejected"
+            status: false
+            message: "external provider error: transfer rejected"
+            data: null
+            errors:
+              code:
+              - PROVIDER_ERROR
     DatabaseError:
       description: Database failure
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
-            error:
-              code: DATABASE_ERROR
-              message: an internal database error occurred
+            status: false
+            message: an internal database error occurred
+            data: null
+            errors:
+              code:
+              - DATABASE_ERROR
     InternalError:
       description: Unexpected server failure
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            $ref: "#/components/schemas/ApiErrorEnvelope"
           example:
-            error:
-              code: INTERNAL_ERROR
-              message: an internal error occurred
+            status: false
+            message: an internal error occurred
+            data: null
+            errors:
+              code:
+              - INTERNAL_ERROR
+    DomainValidationError:
+      description: Domain validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorEnvelope"
+          example:
+            status: false
+            message: invalid OTP code
+            data: null
+            errors:
+              code:
+              - VALIDATION_ERROR
   schemas:
     ErrorResponse:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: object
-          required: [code, message]
-          properties:
-            code:
-              type: string
-              enum:
-                - VALIDATION_ERROR
-                - UNAUTHORIZED
-                - FORBIDDEN
-                - KYC_REQUIRED
-                - NOT_FOUND
-                - CONFLICT
-                - INSUFFICIENT_FUNDS
-                - PROVIDER_ERROR
-                - DATABASE_ERROR
-                - INTERNAL_ERROR
-            message:
-              type: string
+      $ref: "#/components/schemas/ApiErrorEnvelope"
     HealthResponse:
       type: object
-      required: [status, service]
+      required:
+      - status
+      - service
       properties:
         status:
           type: string
@@ -942,7 +1204,9 @@ components:
           example: crypto-ngn-backend
     RegisterRequest:
       type: object
-      required: [email, phone]
+      required:
+      - email
+      - phone
       properties:
         email:
           type: string
@@ -952,7 +1216,9 @@ components:
           example: "+2348012345678"
     VerifyEmailRequest:
       type: object
-      required: [email, code]
+      required:
+      - email
+      - code
       properties:
         email:
           type: string
@@ -961,7 +1227,9 @@ components:
           example: "238473"
     VerifyPhoneRequest:
       type: object
-      required: [phone, code]
+      required:
+      - phone
+      - code
       properties:
         phone:
           type: string
@@ -969,7 +1237,8 @@ components:
           type: string
     ResendOtpRequest:
       type: object
-      required: [purpose]
+      required:
+      - purpose
       properties:
         email:
           type: string
@@ -979,10 +1248,13 @@ components:
           nullable: true
         purpose:
           type: string
-          enum: [email_verification, phone_verification]
+          enum:
+          - email_verification
+          - phone_verification
     SubmitBvnRequest:
       type: object
-      required: [bvn]
+      required:
+      - bvn
       properties:
         bvn:
           type: string
@@ -991,7 +1263,9 @@ components:
           example: "22234567891"
     CreateDepositAddressRequest:
       type: object
-      required: [asset, network]
+      required:
+      - asset
+      - network
       properties:
         asset:
           type: string
@@ -999,7 +1273,10 @@ components:
           type: string
     SimulateDepositRequest:
       type: object
-      required: [asset, network, crypto_amount]
+      required:
+      - asset
+      - network
+      - crypto_amount
       properties:
         asset:
           type: string
@@ -1012,7 +1289,9 @@ components:
           nullable: true
     ResolveAccountRequest:
       type: object
-      required: [bank_code, account_number]
+      required:
+      - bank_code
+      - account_number
       properties:
         bank_code:
           type: string
@@ -1020,7 +1299,10 @@ components:
           type: string
     InitiatePayoutRequest:
       type: object
-      required: [bank_code, account_number, amount_kobo]
+      required:
+      - bank_code
+      - account_number
+      - amount_kobo
       properties:
         idempotency_key:
           type: string
@@ -1038,7 +1320,8 @@ components:
           nullable: true
     MessageResponse:
       type: object
-      required: [message]
+      required:
+      - message
       properties:
         message:
           type: string
@@ -1050,15 +1333,15 @@ components:
     User:
       type: object
       required:
-        - id
-        - email
-        - phone
-        - status
-        - email_verified
-        - phone_verified
-        - kyc_verified
-        - created_at
-        - updated_at
+      - id
+      - email
+      - phone
+      - status
+      - email_verified
+      - phone_verified
+      - kyc_verified
+      - created_at
+      - updated_at
       properties:
         id:
           $ref: "#/components/schemas/HyphenlessId"
@@ -1110,7 +1393,9 @@ components:
           format: date-time
     RegisterResponse:
       type: object
-      required: [user, message]
+      required:
+      - user
+      - message
       properties:
         user:
           $ref: "#/components/schemas/User"
@@ -1118,7 +1403,9 @@ components:
           type: string
     VerifyOtpResult:
       type: object
-      required: [user, access_token]
+      required:
+      - user
+      - access_token
       properties:
         user:
           $ref: "#/components/schemas/User"
@@ -1154,7 +1441,10 @@ components:
           format: date-time
     KycProfileResponse:
       type: object
-      required: [verified, full_name, profile]
+      required:
+      - verified
+      - full_name
+      - profile
       properties:
         verified:
           type: boolean
@@ -1177,7 +1467,8 @@ components:
           type: string
     AssetsResponse:
       type: object
-      required: [assets]
+      required:
+      - assets
       properties:
         assets:
           type: array
@@ -1225,7 +1516,8 @@ components:
           format: date-time
     AddressesResponse:
       type: object
-      required: [addresses]
+      required:
+      - addresses
       properties:
         addresses:
           type: array
@@ -1261,13 +1553,15 @@ components:
           $ref: "#/components/schemas/HyphenlessId"
         status:
           type: string
-          enum: [converted_and_credited]
+          enum:
+          - converted_and_credited
         created_at:
           type: string
           format: date-time
     DepositsListResponse:
       type: object
-      required: [deposits]
+      required:
+      - deposits
       properties:
         deposits:
           type: array
@@ -1276,14 +1570,14 @@ components:
     CryptoDepositWebhookEvent:
       type: object
       required:
-        - provider_event_id
-        - deposit_address
-        - asset
-        - network
-        - crypto_amount
-        - tx_hash
-        - rate_ngn_per_unit
-        - ngn_amount_kobo
+      - provider_event_id
+      - deposit_address
+      - asset
+      - network
+      - crypto_amount
+      - tx_hash
+      - rate_ngn_per_unit
+      - ngn_amount_kobo
       properties:
         provider_event_id:
           type: string
@@ -1304,7 +1598,9 @@ components:
           format: int64
     DepositWebhookResponse:
       type: object
-      required: [deposit, idempotent_replay]
+      required:
+      - deposit
+      - idempotent_replay
       properties:
         deposit:
           $ref: "#/components/schemas/CryptoDepositRecord"
@@ -1319,10 +1615,15 @@ components:
           $ref: "#/components/schemas/HyphenlessId"
         tx_type:
           type: string
-          enum: [crypto_deposit_credit, bank_payout_debit, bank_payout_reversal]
+          enum:
+          - crypto_deposit_credit
+          - bank_payout_debit
+          - bank_payout_reversal
         direction:
           type: string
-          enum: [debit, credit]
+          enum:
+          - debit
+          - credit
         amount_kobo:
           type: integer
           format: int64
@@ -1342,7 +1643,7 @@ components:
           $ref: "#/components/schemas/User"
         kyc_profile:
           allOf:
-            - $ref: "#/components/schemas/KycProfile"
+          - $ref: "#/components/schemas/KycProfile"
           nullable: true
         ngn_balance_kobo:
           type: integer
@@ -1369,7 +1670,8 @@ components:
           type: string
     BanksResponse:
       type: object
-      required: [banks]
+      required:
+      - banks
       properties:
         banks:
           type: array
@@ -1412,7 +1714,11 @@ components:
           type: string
         status:
           type: string
-          enum: [pending, processing, settled, failed_reversed]
+          enum:
+          - pending
+          - processing
+          - settled
+          - failed_reversed
         provider_reference:
           type: string
           nullable: true
@@ -1423,7 +1729,7 @@ components:
           $ref: "#/components/schemas/HyphenlessId"
         reversal_ledger_tx_id:
           allOf:
-            - $ref: "#/components/schemas/HyphenlessId"
+          - $ref: "#/components/schemas/HyphenlessId"
           nullable: true
         created_at:
           type: string
@@ -1433,7 +1739,9 @@ components:
           format: date-time
     InitiatePayoutResponse:
       type: object
-      required: [payout, idempotent_replay]
+      required:
+      - payout
+      - idempotent_replay
       properties:
         payout:
           $ref: "#/components/schemas/BankPayout"
@@ -1441,7 +1749,8 @@ components:
           type: boolean
     PayoutsListResponse:
       type: object
-      required: [payouts]
+      required:
+      - payouts
       properties:
         payouts:
           type: array
@@ -1449,7 +1758,10 @@ components:
             $ref: "#/components/schemas/BankPayout"
     BankPayoutWebhookEvent:
       type: object
-      required: [provider_event_id, provider_reference, status]
+      required:
+      - provider_event_id
+      - provider_reference
+      - status
       properties:
         provider_event_id:
           type: string
@@ -1457,7 +1769,49 @@ components:
           type: string
         status:
           type: string
-          enum: [settled, failed]
+          enum:
+          - settled
+          - failed
         failure_reason:
           type: string
           nullable: true
+    ApiSuccessEnvelope:
+      type: object
+      required:
+      - status
+      - message
+      - data
+      - errors
+      properties:
+        status:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          nullable: true
+        errors:
+          nullable: true
+          example: null
+    ApiErrorEnvelope:
+      type: object
+      required:
+      - status
+      - message
+      - data
+      - errors
+      properties:
+        status:
+          type: boolean
+          example: false
+        message:
+          type: string
+        data:
+          nullable: true
+          example: null
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string

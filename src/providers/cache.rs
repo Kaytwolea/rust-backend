@@ -6,7 +6,12 @@ use std::{
 
 use async_trait::async_trait;
 
-use crate::{error::AppResult, providers::traits::CacheProvider};
+use redis::{aio::ConnectionManager, AsyncCommands};
+
+use crate::{
+    error::{AppError, AppResult},
+    providers::traits::CacheProvider,
+};
 
 struct CacheEntry {
     value: Vec<u8>,
@@ -59,6 +64,59 @@ impl CacheProvider for InMemoryCacheProvider {
         let mut store = self.store.lock().expect("in-memory cache lock poisoned");
         Self::purge_expired(&mut store);
         store.remove(key);
+        Ok(())
+    }
+}
+
+/// Redis-backed TTL cache using `SET EX` / `GET` / `DEL`.
+#[derive(Clone)]
+pub struct RedisCacheProvider {
+    manager: ConnectionManager,
+}
+
+impl RedisCacheProvider {
+    pub async fn connect(redis_url: &str) -> AppResult<Self> {
+        let client = redis::Client::open(redis_url)
+            .map_err(|e| AppError::Internal(format!("invalid REDIS_URL: {e}")))?;
+        let manager = ConnectionManager::new(client)
+            .await
+            .map_err(|e| AppError::Provider(format!("failed to connect to Redis: {e}")))?;
+        Ok(Self { manager })
+    }
+}
+
+#[async_trait]
+impl CacheProvider for RedisCacheProvider {
+    fn driver_name(&self) -> &'static str {
+        "redis"
+    }
+
+    async fn get(&self, key: &str) -> AppResult<Option<Vec<u8>>> {
+        let mut conn = self.manager.clone();
+        conn.get(key)
+            .await
+            .map_err(|e| AppError::Provider(format!("redis GET failed: {e}")))
+    }
+
+    async fn set_with_ttl(&self, key: &str, value: Vec<u8>, ttl: Duration) -> AppResult<()> {
+        let mut conn = self.manager.clone();
+        let ttl_secs = ttl.as_secs().max(1);
+        redis::cmd("SET")
+            .arg(key)
+            .arg(value)
+            .arg("EX")
+            .arg(ttl_secs)
+            .query_async::<()>(&mut conn)
+            .await
+            .map_err(|e| AppError::Provider(format!("redis SET EX failed: {e}")))?;
+        Ok(())
+    }
+
+    async fn delete(&self, key: &str) -> AppResult<()> {
+        let mut conn = self.manager.clone();
+        conn.del::<_, ()>(key)
+            .await
+            .map_err(|e| AppError::Provider(format!("redis DEL failed: {e}")))?;
         Ok(())
     }
 }

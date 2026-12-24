@@ -4,7 +4,7 @@ HTTP API for instant crypto-to-NGN conversion (zero crypto custody) and NGN bank
 
 - Base URL (local): `http://localhost:8080`
 - JSON request bodies use `Content-Type: application/json`
-- Successful responses are JSON
+- Every HTTP response uses the envelope `{ status, message, data, errors }`
 - Every response includes an `x-request-id` header
 - CORS is permissive (`Access-Control-Allow-Origin: *`)
 - Primary IDs are 32-character lowercase hex UUIDs with no hyphens
@@ -47,37 +47,75 @@ curl -s -X POST http://localhost:8080/api/v1/webhooks/crypto-deposit \
 
 ---
 
-## Error format
+## Response envelope
 
-Application errors use this envelope:
+Every endpoint, including `/health`, `/ready`, auth, KYC, dashboard, deposits, payouts, and webhooks, returns the same four fields:
 
 ```json
 {
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "invalid email address"
+  "status": true,
+  "message": "Service is healthy",
+  "data": {
+    "status": "ok",
+    "service": "crypto-ngn-backend"
+  },
+  "errors": null
+}
+```
+
+| Field | Success (2xx) | Error |
+| --- | --- | --- |
+| `status` | `true` | `false` |
+| `message` | Human-readable summary | Human-readable summary |
+| `data` | Payload object | `null` |
+| `errors` | `null` | Field-keyed map or `{ "code": ["ERROR_CODE"] }` |
+
+### Field validation errors
+
+Invalid or missing JSON fields, query parameters, email, phone, 11-digit BVN, positive `amount_kobo`, `bank_code`, and 10-digit `account_number` return HTTP `422` with `message` set to `"Validation failed"`:
+
+```json
+{
+  "status": false,
+  "message": "Validation failed",
+  "data": null,
+  "errors": {
+    "email": ["invalid email address"],
+    "phone": ["invalid phone number (expected 10-16 characters, e.g. +2348012345678)"]
   }
 }
 ```
 
-| HTTP | `error.code` | Typical cause |
+Missing JSON fields use the same envelope, for example `{ "phone": ["missing field `phone`"] }`.
+
+### Domain errors
+
+Domain errors keep their original HTTP status and put the machine code in `errors.code`:
+
+```json
+{
+  "status": false,
+  "message": "complete BVN verification before generating crypto deposit addresses",
+  "data": null,
+  "errors": {
+    "code": ["KYC_REQUIRED"]
+  }
+}
+```
+
+| HTTP | `errors.code[0]` | Typical cause |
 | --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | Invalid email/phone/BVN/amount, bad OTP, unsupported asset, missing idempotency key |
+| 400 | `VALIDATION_ERROR` | Bad OTP, unsupported asset, missing idempotency key, unknown bank, invalid webhook payload |
 | 401 | `UNAUTHORIZED` | Missing/invalid JWT, missing/invalid webhook signature |
 | 403 | `FORBIDDEN` | Phone/email not verified, accessing another user's payout, dev endpoints disabled |
 | 403 | `KYC_REQUIRED` | BVN KYC required before deposit addresses or payouts |
 | 404 | `NOT_FOUND` | Unknown user, KYC profile, payout, BVN, bank account, or deposit address |
 | 409 | `CONFLICT` | Duplicate email/phone, BVN already linked, illegal payout status transition |
+| 422 | `VALIDATION_ERROR` | Field-level or JSON/query extraction failure (`message` is `Validation failed`) |
 | 422 | `INSUFFICIENT_FUNDS` | NGN balance too low for the payout |
 | 502 | `PROVIDER_ERROR` | External provider failure (message is prefixed with `external provider error:`) |
 | 500 | `DATABASE_ERROR` | Database failure. Message is always `an internal database error occurred` |
 | 500 | `INTERNAL_ERROR` | Unexpected server failure. Message is always `an internal error occurred` |
-
-Malformed JSON is rejected by the HTTP framework **before** the application error envelope. Example `400` body:
-
-```text
-Failed to parse the request body as JSON: key must be a string at line 1 column 2
-```
 
 ---
 
@@ -129,8 +167,13 @@ Liveness probe. Does not check the database.
 
 ```json
 {
-  "status": "ok",
-  "service": "crypto-ngn-backend"
+  "status": true,
+  "message": "Service is healthy",
+  "data": {
+    "status": "ok",
+    "service": "crypto-ngn-backend"
+  },
+  "errors": null
 }
 ```
 
@@ -142,8 +185,13 @@ Readiness probe. Runs `SELECT 1` against the database.
 
 ```json
 {
-  "status": "ready",
-  "service": "crypto-ngn-backend"
+  "status": true,
+  "message": "Service is ready",
+  "data": {
+    "status": "ready",
+    "service": "crypto-ngn-backend"
+  },
+  "errors": null
 }
 ```
 
@@ -183,32 +231,37 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
 
 ```json
 {
-  "user": {
-    "id": "2e3446939e034af6bc3a6f66935ae147",
-    "email": "user@example.com",
-    "phone": "+2348012345678",
-    "first_name": null,
-    "last_name": null,
-    "middle_name": null,
-    "date_of_birth": null,
-    "gender": null,
-    "status": "active",
-    "email_verified": false,
-    "phone_verified": false,
-    "kyc_verified": false,
-    "last_login_at": null,
-    "email_verified_at": null,
-    "phone_verified_at": null,
-    "created_at": "2026-12-24T21:29:28.318194647Z",
-    "updated_at": "2026-12-24T21:29:28.318194647Z"
+  "status": true,
+  "message": "Verification OTPs sent to email and phone number",
+  "data": {
+    "user": {
+      "id": "2e3446939e034af6bc3a6f66935ae147",
+      "email": "user@example.com",
+      "phone": "+2348012345678",
+      "first_name": null,
+      "last_name": null,
+      "middle_name": null,
+      "date_of_birth": null,
+      "gender": null,
+      "status": "active",
+      "email_verified": false,
+      "phone_verified": false,
+      "kyc_verified": false,
+      "last_login_at": null,
+      "email_verified_at": null,
+      "phone_verified_at": null,
+      "created_at": "2026-12-24T21:29:28.318194647Z",
+      "updated_at": "2026-12-24T21:29:28.318194647Z"
+    },
+    "message": "Verification OTPs sent to email and phone number"
   },
-  "message": "Verification OTPs sent to email and phone number"
+  "errors": null
 }
 ```
 
 **Errors**
 
-- `400 VALIDATION_ERROR` — `"invalid email address"` or `"invalid phone number (expected 10-16 characters, e.g. +2348012345678)"`
+- `422 VALIDATION_ERROR` — field errors such as `"invalid email address"` or `"invalid phone number (expected 10-16 characters, e.g. +2348012345678)"`
 - `409 CONFLICT` — `"a user with that email or phone number already exists"`
 
 ### `POST /api/v1/auth/verify-email`
@@ -226,26 +279,31 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
 
 ```json
 {
-  "user": {
-    "id": "2e3446939e034af6bc3a6f66935ae147",
-    "email": "user@example.com",
-    "phone": "+2348012345678",
-    "first_name": null,
-    "last_name": null,
-    "middle_name": null,
-    "date_of_birth": null,
-    "gender": null,
-    "status": "active",
-    "email_verified": true,
-    "phone_verified": false,
-    "kyc_verified": false,
-    "last_login_at": null,
-    "email_verified_at": "2026-12-24T21:29:34.510931242Z",
-    "phone_verified_at": null,
-    "created_at": "2026-12-24T21:29:28.318194647Z",
-    "updated_at": "2026-12-24T21:29:34.510931242Z"
+  "status": true,
+  "message": "Email verified",
+  "data": {
+    "user": {
+      "id": "2e3446939e034af6bc3a6f66935ae147",
+      "email": "user@example.com",
+      "phone": "+2348012345678",
+      "first_name": null,
+      "last_name": null,
+      "middle_name": null,
+      "date_of_birth": null,
+      "gender": null,
+      "status": "active",
+      "email_verified": true,
+      "phone_verified": false,
+      "kyc_verified": false,
+      "last_login_at": null,
+      "email_verified_at": "2026-12-24T21:29:34.510931242Z",
+      "phone_verified_at": null,
+      "created_at": "2026-12-24T21:29:28.318194647Z",
+      "updated_at": "2026-12-24T21:29:34.510931242Z"
+    },
+    "access_token": null
   },
-  "access_token": null
+  "errors": null
 }
 ```
 
@@ -269,26 +327,31 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
 
 ```json
 {
-  "user": {
-    "id": "2e3446939e034af6bc3a6f66935ae147",
-    "email": "user@example.com",
-    "phone": "+2348012345678",
-    "first_name": null,
-    "last_name": null,
-    "middle_name": null,
-    "date_of_birth": null,
-    "gender": null,
-    "status": "active",
-    "email_verified": true,
-    "phone_verified": true,
-    "kyc_verified": false,
-    "last_login_at": "2026-12-24T21:29:34.548705720Z",
-    "email_verified_at": "2026-12-24T21:29:34.510931242Z",
-    "phone_verified_at": "2026-12-24T21:29:34.548705720Z",
-    "created_at": "2026-12-24T21:29:28.318194647Z",
-    "updated_at": "2026-12-24T21:29:34.548705720Z"
+  "status": true,
+  "message": "Phone verified",
+  "data": {
+    "user": {
+      "id": "2e3446939e034af6bc3a6f66935ae147",
+      "email": "user@example.com",
+      "phone": "+2348012345678",
+      "first_name": null,
+      "last_name": null,
+      "middle_name": null,
+      "date_of_birth": null,
+      "gender": null,
+      "status": "active",
+      "email_verified": true,
+      "phone_verified": true,
+      "kyc_verified": false,
+      "last_login_at": "2026-12-24T21:29:34.548705720Z",
+      "email_verified_at": "2026-12-24T21:29:34.510931242Z",
+      "phone_verified_at": "2026-12-24T21:29:34.548705720Z",
+      "created_at": "2026-12-24T21:29:28.318194647Z",
+      "updated_at": "2026-12-24T21:29:34.548705720Z"
+    },
+    "access_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.example.signature"
   },
-  "access_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.example.signature"
+  "errors": null
 }
 ```
 
@@ -322,13 +385,18 @@ Use `access_token` as `Authorization: Bearer <token>` on later calls.
 
 ```json
 {
-  "message": "OTP resent successfully"
+  "status": true,
+  "message": "OTP resent successfully",
+  "data": {
+    "message": "OTP resent successfully"
+  },
+  "errors": null
 }
 ```
 
 **Errors**
 
-- `400 VALIDATION_ERROR` — `"email is required for email_verification"` or `"phone is required for phone_verification"`
+- `422 VALIDATION_ERROR` — `"email is required for email_verification"` or `"phone is required for phone_verification"`
 - `404 NOT_FOUND` — `"user not found"`
 
 ---
@@ -363,27 +431,32 @@ Mock provider: any valid 11-digit BVN except `00000000000` succeeds. Persona is 
 
 ```json
 {
-  "verified": true,
-  "full_name": "Ibrahim Musa Suleiman",
-  "profile": {
-    "id": "c1a2b3c4d5e6f708192a3b4c5d6e7f80",
-    "user_id": "2e3446939e034af6bc3a6f66935ae147",
-    "bvn_last4": "7891",
-    "first_name": "Ibrahim",
-    "last_name": "Suleiman",
-    "middle_name": "Musa",
-    "date_of_birth": "1991-02-22",
-    "phone_number": "+2348035557891",
-    "gender": "Male",
-    "provider_reference": "mock_bvn_9e6b8ea4fa08",
-    "verified_at": "2026-12-24T21:29:34.741997612Z"
-  }
+  "status": true,
+  "message": "BVN verified",
+  "data": {
+    "verified": true,
+    "full_name": "Ibrahim Musa Suleiman",
+    "profile": {
+      "id": "c1a2b3c4d5e6f708192a3b4c5d6e7f80",
+      "user_id": "2e3446939e034af6bc3a6f66935ae147",
+      "bvn_last4": "7891",
+      "first_name": "Ibrahim",
+      "last_name": "Suleiman",
+      "middle_name": "Musa",
+      "date_of_birth": "1991-02-22",
+      "phone_number": "+2348035557891",
+      "gender": "Male",
+      "provider_reference": "mock_bvn_9e6b8ea4fa08",
+      "verified_at": "2026-12-24T21:29:34.741997612Z"
+    }
+  },
+  "errors": null
 }
 ```
 
 **Errors**
 
-- `400 VALIDATION_ERROR` — `"BVN must be exactly 11 numeric digits"`
+- `422 VALIDATION_ERROR` — `"BVN must be exactly 11 numeric digits"`
 - `403 FORBIDDEN` — `"email and phone must be verified before submitting BVN"`
 - `404 NOT_FOUND` — `"BVN record not found at identity provider"` (mock BVN `00000000000`)
 - `409 CONFLICT` — `"this BVN is already linked to another account"`
@@ -408,51 +481,56 @@ Mock provider: any valid 11-digit BVN except `00000000000` succeeds. Persona is 
 
 ```json
 {
-  "user": {
-    "id": "2e3446939e034af6bc3a6f66935ae147",
-    "email": "user@example.com",
-    "phone": "+2348012345678",
-    "first_name": "Ibrahim",
-    "last_name": "Suleiman",
-    "middle_name": "Musa",
-    "date_of_birth": "1991-02-22",
-    "gender": "Male",
-    "status": "active",
-    "email_verified": true,
-    "phone_verified": true,
-    "kyc_verified": true,
-    "last_login_at": "2026-12-24T21:29:34.548705720Z",
-    "email_verified_at": "2026-12-24T21:29:34.510931242Z",
-    "phone_verified_at": "2026-12-24T21:29:34.548705720Z",
-    "created_at": "2026-12-24T21:29:28.318194647Z",
-    "updated_at": "2026-12-24T21:29:34.741997612Z"
+  "status": true,
+  "message": "Dashboard retrieved",
+  "data": {
+    "user": {
+      "id": "2e3446939e034af6bc3a6f66935ae147",
+      "email": "user@example.com",
+      "phone": "+2348012345678",
+      "first_name": "Ibrahim",
+      "last_name": "Suleiman",
+      "middle_name": "Musa",
+      "date_of_birth": "1991-02-22",
+      "gender": "Male",
+      "status": "active",
+      "email_verified": true,
+      "phone_verified": true,
+      "kyc_verified": true,
+      "last_login_at": "2026-12-24T21:29:34.548705720Z",
+      "email_verified_at": "2026-12-24T21:29:34.510931242Z",
+      "phone_verified_at": "2026-12-24T21:29:34.548705720Z",
+      "created_at": "2026-12-24T21:29:28.318194647Z",
+      "updated_at": "2026-12-24T21:29:34.741997612Z"
+    },
+    "kyc_profile": {
+      "id": "c1a2b3c4d5e6f708192a3b4c5d6e7f80",
+      "user_id": "2e3446939e034af6bc3a6f66935ae147",
+      "bvn_last4": "7891",
+      "first_name": "Ibrahim",
+      "last_name": "Suleiman",
+      "middle_name": "Musa",
+      "date_of_birth": "1991-02-22",
+      "phone_number": "+2348035557891",
+      "gender": "Male",
+      "provider_reference": "mock_bvn_9e6b8ea4fa08",
+      "verified_at": "2026-12-24T21:29:34.741997612Z"
+    },
+    "ngn_balance_kobo": 0,
+    "ngn_balance": "0.00",
+    "crypto_custody_policy": "zero_custody_instant_ngn_conversion",
+    "supported_crypto_assets": [
+      {
+        "asset": "USDT",
+        "network": "TRC20",
+        "display_name": "Tether (TRON / TRC-20)",
+        "min_deposit": "5.00",
+        "rate_ngn_per_unit": "1580.00"
+      }
+    ],
+    "recent_transactions": []
   },
-  "kyc_profile": {
-    "id": "c1a2b3c4d5e6f708192a3b4c5d6e7f80",
-    "user_id": "2e3446939e034af6bc3a6f66935ae147",
-    "bvn_last4": "7891",
-    "first_name": "Ibrahim",
-    "last_name": "Suleiman",
-    "middle_name": "Musa",
-    "date_of_birth": "1991-02-22",
-    "phone_number": "+2348035557891",
-    "gender": "Male",
-    "provider_reference": "mock_bvn_9e6b8ea4fa08",
-    "verified_at": "2026-12-24T21:29:34.741997612Z"
-  },
-  "ngn_balance_kobo": 0,
-  "ngn_balance": "0.00",
-  "crypto_custody_policy": "zero_custody_instant_ngn_conversion",
-  "supported_crypto_assets": [
-    {
-      "asset": "USDT",
-      "network": "TRC20",
-      "display_name": "Tether (TRON / TRC-20)",
-      "min_deposit": "5.00",
-      "rate_ngn_per_unit": "1580.00"
-    }
-  ],
-  "recent_transactions": []
+  "errors": null
 }
 ```
 
@@ -488,50 +566,55 @@ Supported mock pairs: `USDT/TRC20`, `USDT/ERC20`, `USDC/SOL`, `BTC/BITCOIN`, `ET
 
 ```json
 {
-  "assets": [
-    {
-      "asset": "USDT",
-      "network": "TRC20",
-      "display_name": "Tether (TRON / TRC-20)",
-      "min_deposit": "5.00",
-      "rate_ngn_per_unit": "1580.00"
-    },
-    {
-      "asset": "USDT",
-      "network": "ERC20",
-      "display_name": "Tether (Ethereum / ERC-20)",
-      "min_deposit": "10.00",
-      "rate_ngn_per_unit": "1580.00"
-    },
-    {
-      "asset": "USDC",
-      "network": "SOL",
-      "display_name": "USD Coin (Solana)",
-      "min_deposit": "5.00",
-      "rate_ngn_per_unit": "1578.00"
-    },
-    {
-      "asset": "BTC",
-      "network": "BITCOIN",
-      "display_name": "Bitcoin (BTC)",
-      "min_deposit": "0.0002",
-      "rate_ngn_per_unit": "145000000.00"
-    },
-    {
-      "asset": "ETH",
-      "network": "ERC20",
-      "display_name": "Ethereum (ETH)",
-      "min_deposit": "0.005",
-      "rate_ngn_per_unit": "5200000.00"
-    },
-    {
-      "asset": "SOL",
-      "network": "SOL",
-      "display_name": "Solana (SOL)",
-      "min_deposit": "0.05",
-      "rate_ngn_per_unit": "310000.00"
-    }
-  ]
+  "status": true,
+  "message": "Supported crypto assets retrieved",
+  "data": {
+    "assets": [
+      {
+        "asset": "USDT",
+        "network": "TRC20",
+        "display_name": "Tether (TRON / TRC-20)",
+        "min_deposit": "5.00",
+        "rate_ngn_per_unit": "1580.00"
+      },
+      {
+        "asset": "USDT",
+        "network": "ERC20",
+        "display_name": "Tether (Ethereum / ERC-20)",
+        "min_deposit": "10.00",
+        "rate_ngn_per_unit": "1580.00"
+      },
+      {
+        "asset": "USDC",
+        "network": "SOL",
+        "display_name": "USD Coin (Solana)",
+        "min_deposit": "5.00",
+        "rate_ngn_per_unit": "1578.00"
+      },
+      {
+        "asset": "BTC",
+        "network": "BITCOIN",
+        "display_name": "Bitcoin (BTC)",
+        "min_deposit": "0.0002",
+        "rate_ngn_per_unit": "145000000.00"
+      },
+      {
+        "asset": "ETH",
+        "network": "ERC20",
+        "display_name": "Ethereum (ETH)",
+        "min_deposit": "0.005",
+        "rate_ngn_per_unit": "5200000.00"
+      },
+      {
+        "asset": "SOL",
+        "network": "SOL",
+        "display_name": "Solana (SOL)",
+        "min_deposit": "0.05",
+        "rate_ngn_per_unit": "310000.00"
+      }
+    ]
+  },
+  "errors": null
 }
 ```
 
@@ -545,13 +628,18 @@ Example: `/api/v1/deposits/quote?asset=USDT&network=TRC20&amount=100.00`
 
 ```json
 {
-  "asset": "USDT",
-  "network": "TRC20",
-  "crypto_amount": "100.00",
-  "rate_ngn_per_unit": "1580.00",
-  "estimated_ngn_kobo": 15800000,
-  "estimated_ngn": "158000.00",
-  "expires_at": "2026-12-24T21:31:28.542549636Z"
+  "status": true,
+  "message": "Conversion quote generated",
+  "data": {
+    "asset": "USDT",
+    "network": "TRC20",
+    "crypto_amount": "100.00",
+    "rate_ngn_per_unit": "1580.00",
+    "estimated_ngn_kobo": 15800000,
+    "estimated_ngn": "158000.00",
+    "expires_at": "2026-12-24T21:31:28.542549636Z"
+  },
+  "errors": null
 }
 ```
 
@@ -581,14 +669,19 @@ Requires KYC. Returns the existing address for the same user/asset/network if on
 
 ```json
 {
-  "id": "ae1675161a1848d7a2c41266c0f4aa00",
-  "user_id": "2e3446939e034af6bc3a6f66935ae147",
-  "asset": "USDT",
-  "network": "TRC20",
-  "address": "TDE0F015945491A00EDCDDF56E880F7AA8",
-  "memo": null,
-  "provider_reference": "mock_addr_de0f01594549",
-  "created_at": "2026-12-24T21:29:34.847189063Z"
+  "status": true,
+  "message": "Deposit address ready",
+  "data": {
+    "id": "ae1675161a1848d7a2c41266c0f4aa00",
+    "user_id": "2e3446939e034af6bc3a6f66935ae147",
+    "asset": "USDT",
+    "network": "TRC20",
+    "address": "TDE0F015945491A00EDCDDF56E880F7AA8",
+    "memo": null,
+    "provider_reference": "mock_addr_de0f01594549",
+    "created_at": "2026-12-24T21:29:34.847189063Z"
+  },
+  "errors": null
 }
 ```
 
@@ -605,18 +698,23 @@ Requires KYC. Returns the existing address for the same user/asset/network if on
 
 ```json
 {
-  "addresses": [
-    {
-      "id": "ae1675161a1848d7a2c41266c0f4aa00",
-      "user_id": "2e3446939e034af6bc3a6f66935ae147",
-      "asset": "USDT",
-      "network": "TRC20",
-      "address": "TDE0F015945491A00EDCDDF56E880F7AA8",
-      "memo": null,
-      "provider_reference": "mock_addr_de0f01594549",
-      "created_at": "2026-12-24T21:29:34.847189063Z"
-    }
-  ]
+  "status": true,
+  "message": "Deposit addresses retrieved",
+  "data": {
+    "addresses": [
+      {
+        "id": "ae1675161a1848d7a2c41266c0f4aa00",
+        "user_id": "2e3446939e034af6bc3a6f66935ae147",
+        "asset": "USDT",
+        "network": "TRC20",
+        "address": "TDE0F015945491A00EDCDDF56E880F7AA8",
+        "memo": null,
+        "provider_reference": "mock_addr_de0f01594549",
+        "created_at": "2026-12-24T21:29:34.847189063Z"
+      }
+    ]
+  },
+  "errors": null
 }
 ```
 
@@ -630,24 +728,29 @@ Returns up to 50 converted deposits, newest first.
 
 ```json
 {
-  "deposits": [
-    {
-      "id": "d23dacd5e47f41b78b5fa60e2fa5de00",
-      "user_id": "2e3446939e034af6bc3a6f66935ae147",
-      "deposit_address_id": "ae1675161a1848d7a2c41266c0f4aa00",
-      "provider_event_id": "evt_usdt_001",
-      "asset": "USDT",
-      "network": "TRC20",
-      "crypto_amount": "100.00",
-      "tx_hash": "0xabc123def456",
-      "rate_ngn_per_unit": "1580.00",
-      "ngn_amount_kobo": 15800000,
-      "ngn_amount": "158000.00",
-      "ledger_transaction_id": "71351abfb35a4369ac7f343ee06f2b16",
-      "status": "converted_and_credited",
-      "created_at": "2026-12-24T21:29:43.443407301Z"
-    }
-  ]
+  "status": true,
+  "message": "Deposits retrieved",
+  "data": {
+    "deposits": [
+      {
+        "id": "d23dacd5e47f41b78b5fa60e2fa5de00",
+        "user_id": "2e3446939e034af6bc3a6f66935ae147",
+        "deposit_address_id": "ae1675161a1848d7a2c41266c0f4aa00",
+        "provider_event_id": "evt_usdt_001",
+        "asset": "USDT",
+        "network": "TRC20",
+        "crypto_amount": "100.00",
+        "tx_hash": "0xabc123def456",
+        "rate_ngn_per_unit": "1580.00",
+        "ngn_amount_kobo": 15800000,
+        "ngn_amount": "158000.00",
+        "ledger_transaction_id": "71351abfb35a4369ac7f343ee06f2b16",
+        "status": "converted_and_credited",
+        "created_at": "2026-12-24T21:29:43.443407301Z"
+      }
+    ]
+  },
+  "errors": null
 }
 ```
 
@@ -676,23 +779,28 @@ Provider callback. Verifies `X-Webhook-Signature` with `CRYPTO_WEBHOOK_SECRET`, 
 
 ```json
 {
-  "deposit": {
-    "id": "d23dacd5e47f41b78b5fa60e2fa5de00",
-    "user_id": "2e3446939e034af6bc3a6f66935ae147",
-    "deposit_address_id": "ae1675161a1848d7a2c41266c0f4aa00",
-    "provider_event_id": "evt_usdt_001",
-    "asset": "USDT",
-    "network": "TRC20",
-    "crypto_amount": "100.00",
-    "tx_hash": "0xabc123def456",
-    "rate_ngn_per_unit": "1580.00",
-    "ngn_amount_kobo": 15800000,
-    "ngn_amount": "158000.00",
-    "ledger_transaction_id": "71351abfb35a4369ac7f343ee06f2b16",
-    "status": "converted_and_credited",
-    "created_at": "2026-12-24T21:29:43.443407301Z"
+  "status": true,
+  "message": "Crypto deposit converted and credited",
+  "data": {
+    "deposit": {
+      "id": "d23dacd5e47f41b78b5fa60e2fa5de00",
+      "user_id": "2e3446939e034af6bc3a6f66935ae147",
+      "deposit_address_id": "ae1675161a1848d7a2c41266c0f4aa00",
+      "provider_event_id": "evt_usdt_001",
+      "asset": "USDT",
+      "network": "TRC20",
+      "crypto_amount": "100.00",
+      "tx_hash": "0xabc123def456",
+      "rate_ngn_per_unit": "1580.00",
+      "ngn_amount_kobo": 15800000,
+      "ngn_amount": "158000.00",
+      "ledger_transaction_id": "71351abfb35a4369ac7f343ee06f2b16",
+      "status": "converted_and_credited",
+      "created_at": "2026-12-24T21:29:43.443407301Z"
+    },
+    "idempotent_replay": false
   },
-  "idempotent_replay": false
+  "errors": null
 }
 ```
 
@@ -728,23 +836,28 @@ Development helper. Creates a deposit address if needed and credits NGN immediat
 
 ```json
 {
-  "deposit": {
-    "id": "797577f6886a4ee2abe25cbb55c29ccd",
-    "user_id": "2e3446939e034af6bc3a6f66935ae147",
-    "deposit_address_id": "0620932a55b9486ab750bc62900f14f1",
-    "provider_event_id": "sim_evt_btc_001",
-    "asset": "BTC",
-    "network": "BITCOIN",
-    "crypto_amount": "0.01",
-    "tx_hash": "0xsim5c9a9ba34fbc4e95bf39dae211fe4c39",
-    "rate_ngn_per_unit": "145000000.00",
-    "ngn_amount_kobo": 145000000,
-    "ngn_amount": "1450000.00",
-    "ledger_transaction_id": "9e3767ac153d471c9ab68cebbb7115e9",
-    "status": "converted_and_credited",
-    "created_at": "2026-12-24T21:29:43.529855984Z"
+  "status": true,
+  "message": "Simulated crypto deposit converted and credited",
+  "data": {
+    "deposit": {
+      "id": "797577f6886a4ee2abe25cbb55c29ccd",
+      "user_id": "2e3446939e034af6bc3a6f66935ae147",
+      "deposit_address_id": "0620932a55b9486ab750bc62900f14f1",
+      "provider_event_id": "sim_evt_btc_001",
+      "asset": "BTC",
+      "network": "BITCOIN",
+      "crypto_amount": "0.01",
+      "tx_hash": "0xsim5c9a9ba34fbc4e95bf39dae211fe4c39",
+      "rate_ngn_per_unit": "145000000.00",
+      "ngn_amount_kobo": 145000000,
+      "ngn_amount": "1450000.00",
+      "ledger_transaction_id": "9e3767ac153d471c9ab68cebbb7115e9",
+      "status": "converted_and_credited",
+      "created_at": "2026-12-24T21:29:43.529855984Z"
+    },
+    "idempotent_replay": false
   },
-  "idempotent_replay": false
+  "errors": null
 }
 ```
 
@@ -778,16 +891,45 @@ Payout status values: `pending`, `processing`, `settled`, `failed_reversed`. A s
 
 ```json
 {
-  "banks": [
-    { "code": "058", "name": "Guaranty Trust Bank (GTBank)" },
-    { "code": "044", "name": "Access Bank" },
-    { "code": "057", "name": "Zenith Bank" },
-    { "code": "011", "name": "First Bank of Nigeria" },
-    { "code": "033", "name": "United Bank for Africa (UBA)" },
-    { "code": "50211", "name": "Kuda Microfinance Bank" },
-    { "code": "999992", "name": "OPay Digital Services" },
-    { "code": "50515", "name": "Moniepoint Microfinance Bank" }
-  ]
+  "status": true,
+  "message": "Banks retrieved",
+  "data": {
+    "banks": [
+      {
+        "code": "058",
+        "name": "Guaranty Trust Bank (GTBank)"
+      },
+      {
+        "code": "044",
+        "name": "Access Bank"
+      },
+      {
+        "code": "057",
+        "name": "Zenith Bank"
+      },
+      {
+        "code": "011",
+        "name": "First Bank of Nigeria"
+      },
+      {
+        "code": "033",
+        "name": "United Bank for Africa (UBA)"
+      },
+      {
+        "code": "50211",
+        "name": "Kuda Microfinance Bank"
+      },
+      {
+        "code": "999992",
+        "name": "OPay Digital Services"
+      },
+      {
+        "code": "50515",
+        "name": "Moniepoint Microfinance Bank"
+      }
+    ]
+  },
+  "errors": null
 }
 ```
 
@@ -808,16 +950,21 @@ Payout status values: `pending`, `processing`, `settled`, `failed_reversed`. A s
 
 ```json
 {
-  "bank_code": "058",
-  "bank_name": "Guaranty Trust Bank (GTBank)",
-  "account_number": "0123456789",
-  "account_name": "CHIDINMA GRACE OKAFOR"
+  "status": true,
+  "message": "Bank account resolved",
+  "data": {
+    "bank_code": "058",
+    "bank_name": "Guaranty Trust Bank (GTBank)",
+    "account_number": "0123456789",
+    "account_name": "CHIDINMA GRACE OKAFOR"
+  },
+  "errors": null
 }
 ```
 
 **Errors**
 
-- `400 VALIDATION_ERROR` — `"Nigerian bank account_number must be exactly 10 digits"`
+- `422 VALIDATION_ERROR` — `"account_number must be exactly 10 numeric digits"` or `"bank_code must be 3 to 6 numeric digits"`
 - `400 VALIDATION_ERROR` — `"unknown bank_code: 000"`
 - `404 NOT_FOUND` — `"bank account could not be resolved"` (mock account `0000000000`)
 
@@ -847,26 +994,31 @@ Debits the user's NGN ledger and starts a bank transfer. Requires KYC. Minimum a
 
 ```json
 {
-  "payout": {
-    "id": "d295900dfc6a45e585f26938ca634724",
-    "user_id": "2e3446939e034af6bc3a6f66935ae147",
-    "idempotency_key": "payout-001",
-    "bank_code": "058",
-    "bank_name": "Guaranty Trust Bank (GTBank)",
-    "account_number": "0123456789",
-    "account_name": "CHIDINMA GRACE OKAFOR",
-    "amount_kobo": 5000000,
-    "amount_ngn": "50000.00",
-    "narration": "Transfer",
-    "status": "processing",
-    "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
-    "failure_reason": null,
-    "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
-    "reversal_ledger_tx_id": null,
-    "created_at": "2026-12-24T21:29:43.681582155Z",
-    "updated_at": "2026-12-24T21:29:43.682246455Z"
+  "status": true,
+  "message": "Payout initiated",
+  "data": {
+    "payout": {
+      "id": "d295900dfc6a45e585f26938ca634724",
+      "user_id": "2e3446939e034af6bc3a6f66935ae147",
+      "idempotency_key": "payout-001",
+      "bank_code": "058",
+      "bank_name": "Guaranty Trust Bank (GTBank)",
+      "account_number": "0123456789",
+      "account_name": "CHIDINMA GRACE OKAFOR",
+      "amount_kobo": 5000000,
+      "amount_ngn": "50000.00",
+      "narration": "Transfer",
+      "status": "processing",
+      "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
+      "failure_reason": null,
+      "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
+      "reversal_ledger_tx_id": null,
+      "created_at": "2026-12-24T21:29:43.681582155Z",
+      "updated_at": "2026-12-24T21:29:43.682246455Z"
+    },
+    "idempotent_replay": false
   },
-  "idempotent_replay": false
+  "errors": null
 }
 ```
 
@@ -892,27 +1044,32 @@ Returns up to 50 payouts for the authenticated user, newest first.
 
 ```json
 {
-  "payouts": [
-    {
-      "id": "d295900dfc6a45e585f26938ca634724",
-      "user_id": "2e3446939e034af6bc3a6f66935ae147",
-      "idempotency_key": "payout-001",
-      "bank_code": "058",
-      "bank_name": "Guaranty Trust Bank (GTBank)",
-      "account_number": "0123456789",
-      "account_name": "CHIDINMA GRACE OKAFOR",
-      "amount_kobo": 5000000,
-      "amount_ngn": "50000.00",
-      "narration": "Transfer",
-      "status": "settled",
-      "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
-      "failure_reason": null,
-      "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
-      "reversal_ledger_tx_id": null,
-      "created_at": "2026-12-24T21:29:43.681582155Z",
-      "updated_at": "2026-12-24T21:29:43.955511824Z"
-    }
-  ]
+  "status": true,
+  "message": "Payouts retrieved",
+  "data": {
+    "payouts": [
+      {
+        "id": "d295900dfc6a45e585f26938ca634724",
+        "user_id": "2e3446939e034af6bc3a6f66935ae147",
+        "idempotency_key": "payout-001",
+        "bank_code": "058",
+        "bank_name": "Guaranty Trust Bank (GTBank)",
+        "account_number": "0123456789",
+        "account_name": "CHIDINMA GRACE OKAFOR",
+        "amount_kobo": 5000000,
+        "amount_ngn": "50000.00",
+        "narration": "Transfer",
+        "status": "settled",
+        "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
+        "failure_reason": null,
+        "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
+        "reversal_ledger_tx_id": null,
+        "created_at": "2026-12-24T21:29:43.681582155Z",
+        "updated_at": "2026-12-24T21:29:43.955511824Z"
+      }
+    ]
+  },
+  "errors": null
 }
 ```
 
@@ -951,23 +1108,28 @@ Provider callback. Verifies `X-Webhook-Signature` with `PAYOUT_WEBHOOK_SECRET`.
 
 ```json
 {
-  "id": "d295900dfc6a45e585f26938ca634724",
-  "user_id": "2e3446939e034af6bc3a6f66935ae147",
-  "idempotency_key": "payout-001",
-  "bank_code": "058",
-  "bank_name": "Guaranty Trust Bank (GTBank)",
-  "account_number": "0123456789",
-  "account_name": "CHIDINMA GRACE OKAFOR",
-  "amount_kobo": 5000000,
-  "amount_ngn": "50000.00",
-  "narration": "Transfer",
-  "status": "settled",
-  "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
-  "failure_reason": null,
-  "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
-  "reversal_ledger_tx_id": null,
-  "created_at": "2026-12-24T21:29:43.681582155Z",
-  "updated_at": "2026-12-24T21:29:43.955511824Z"
+  "status": true,
+  "message": "Payout webhook processed",
+  "data": {
+    "id": "d295900dfc6a45e585f26938ca634724",
+    "user_id": "2e3446939e034af6bc3a6f66935ae147",
+    "idempotency_key": "payout-001",
+    "bank_code": "058",
+    "bank_name": "Guaranty Trust Bank (GTBank)",
+    "account_number": "0123456789",
+    "account_name": "CHIDINMA GRACE OKAFOR",
+    "amount_kobo": 5000000,
+    "amount_ngn": "50000.00",
+    "narration": "Transfer",
+    "status": "settled",
+    "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
+    "failure_reason": null,
+    "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
+    "reversal_ledger_tx_id": null,
+    "created_at": "2026-12-24T21:29:43.681582155Z",
+    "updated_at": "2026-12-24T21:29:43.955511824Z"
+  },
+  "errors": null
 }
 ```
 
@@ -986,23 +1148,28 @@ Provider callback. Verifies `X-Webhook-Signature` with `PAYOUT_WEBHOOK_SECRET`.
 
 ```json
 {
-  "id": "a7cff14e4b6d43e3a1f5761087652804",
-  "user_id": "2e3446939e034af6bc3a6f66935ae147",
-  "idempotency_key": "payout-002",
-  "bank_code": "044",
-  "bank_name": "Access Bank",
-  "account_number": "1234567890",
-  "account_name": "CHIDINMA GRACE OKAFOR",
-  "amount_kobo": 3000000,
-  "amount_ngn": "30000.00",
-  "narration": "Will fail and reverse",
-  "status": "failed_reversed",
-  "provider_reference": "mock_nip_f5f661d74ec44a5a9eefe145a3ea7bcd",
-  "failure_reason": "Beneficiary bank timeout",
-  "debit_ledger_tx_id": "74dc6621860944a9b1bde605cc36fb04",
-  "reversal_ledger_tx_id": "15dc2ff53ea54ecf97e4475f5885e857",
-  "created_at": "2026-12-24T21:29:43.999193404Z",
-  "updated_at": "2026-12-24T21:29:44.058912332Z"
+  "status": true,
+  "message": "Payout webhook processed",
+  "data": {
+    "id": "a7cff14e4b6d43e3a1f5761087652804",
+    "user_id": "2e3446939e034af6bc3a6f66935ae147",
+    "idempotency_key": "payout-002",
+    "bank_code": "044",
+    "bank_name": "Access Bank",
+    "account_number": "1234567890",
+    "account_name": "CHIDINMA GRACE OKAFOR",
+    "amount_kobo": 3000000,
+    "amount_ngn": "30000.00",
+    "narration": "Will fail and reverse",
+    "status": "failed_reversed",
+    "provider_reference": "mock_nip_f5f661d74ec44a5a9eefe145a3ea7bcd",
+    "failure_reason": "Beneficiary bank timeout",
+    "debit_ledger_tx_id": "74dc6621860944a9b1bde605cc36fb04",
+    "reversal_ledger_tx_id": "15dc2ff53ea54ecf97e4475f5885e857",
+    "created_at": "2026-12-24T21:29:43.999193404Z",
+    "updated_at": "2026-12-24T21:29:44.058912332Z"
+  },
+  "errors": null
 }
 ```
 
@@ -1022,7 +1189,7 @@ If `failure_reason` is omitted on a failed webhook, the server uses `"bank trans
 1. `POST /api/v1/auth/register`
 2. Read OTP codes from server logs
 3. `POST /api/v1/auth/verify-email`
-4. `POST /api/v1/auth/verify-phone` → save `access_token`
+4. `POST /api/v1/auth/verify-phone` → save `data.access_token`
 5. `POST /api/v1/kyc/bvn`
 6. `GET /api/v1/deposits/quote`
 7. `POST /api/v1/deposits/addresses` or `POST /api/v1/dev/simulate-deposit`

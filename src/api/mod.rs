@@ -1,6 +1,9 @@
 pub mod auth_extractor;
 pub mod dto;
+pub mod extract;
+pub mod response;
 pub mod routes;
+pub mod validation;
 
 use axum::{
     http::HeaderName,

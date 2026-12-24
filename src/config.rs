@@ -19,6 +19,7 @@ pub struct AppConfig {
     pub crypto_driver: String,
     pub payout_driver: String,
     pub cache_driver: String,
+    pub redis_url: Option<String>,
 }
 
 impl AppConfig {
@@ -61,6 +62,10 @@ impl AppConfig {
             crypto_driver: driver_from_env("CRYPTO_DRIVER", "mock"),
             payout_driver: driver_from_env("PAYOUT_DRIVER", "mock"),
             cache_driver: driver_from_env("CACHE_DRIVER", "memory"),
+            redis_url: env::var("REDIS_URL")
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty()),
         }
     }
 
@@ -83,6 +88,7 @@ impl AppConfig {
             crypto_driver: "mock".to_string(),
             payout_driver: "mock".to_string(),
             cache_driver: "memory".to_string(),
+            redis_url: None,
         }
     }
 }

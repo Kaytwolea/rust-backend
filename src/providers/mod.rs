@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::{
     config::AppConfig,
     providers::{
-        cache::InMemoryCacheProvider,
+        cache::{InMemoryCacheProvider, RedisCacheProvider},
         mocks::{
             MockAltBvnProvider, MockBankPayoutProvider, MockBvnProvider, MockCryptoOffRampProvider,
             MockEmailProvider, MockNotificationStore, MockSmsProvider,
@@ -39,7 +39,7 @@ pub struct ProviderRegistry {
 }
 
 impl ProviderRegistry {
-    pub fn mocked(config: &AppConfig) -> Self {
+    pub async fn mocked(config: &AppConfig) -> crate::error::AppResult<Self> {
         let notifications = MockNotificationStore::default();
 
         let email = EmailManager::new("email", &config.email_driver);
@@ -83,7 +83,21 @@ impl ProviderRegistry {
             Arc::new(InMemoryCacheProvider::new()) as Arc<dyn CacheProvider>,
         );
 
-        Self {
+        let should_register_redis =
+            config.cache_driver == "redis" || config.redis_url.as_ref().is_some();
+        if should_register_redis {
+            let redis_url = config.redis_url.as_deref().ok_or_else(|| {
+                crate::error::AppError::Internal(
+                    "CACHE_DRIVER=redis requires REDIS_URL".to_string(),
+                )
+            })?;
+            cache.register(
+                "redis",
+                Arc::new(RedisCacheProvider::connect(redis_url).await?) as Arc<dyn CacheProvider>,
+            );
+        }
+
+        Ok(Self {
             email,
             sms,
             bvn,
@@ -91,7 +105,7 @@ impl ProviderRegistry {
             bank_payout,
             cache,
             mock_notifications: Some(notifications),
-        }
+        })
     }
 }
 
@@ -100,10 +114,10 @@ mod tests {
     use super::*;
     use crate::error::AppError;
 
-    #[test]
-    fn registry_registers_mock_and_mock_alt_bvn_drivers() {
+    #[tokio::test]
+    async fn registry_registers_mock_and_mock_alt_bvn_drivers() {
         let config = AppConfig::for_test();
-        let registry = ProviderRegistry::mocked(&config);
+        let registry = ProviderRegistry::mocked(&config).await.unwrap();
 
         assert_eq!(
             registry.bvn.available_drivers(),
@@ -116,11 +130,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn registry_switches_default_bvn_driver_from_config() {
+    #[tokio::test]
+    async fn registry_switches_default_bvn_driver_from_config() {
         let mut config = AppConfig::for_test();
         config.bvn_driver = "mock_alt".to_string();
-        let registry = ProviderRegistry::mocked(&config);
+        let registry = ProviderRegistry::mocked(&config).await.unwrap();
 
         assert_eq!(registry.bvn.default_driver_name(), "mock_alt");
         assert_eq!(registry.bvn.default().unwrap().driver_name(), "mock_alt");
@@ -130,7 +144,7 @@ mod tests {
     #[tokio::test]
     async fn registry_bvn_drivers_return_distinct_references() {
         let config = AppConfig::for_test();
-        let registry = ProviderRegistry::mocked(&config);
+        let registry = ProviderRegistry::mocked(&config).await.unwrap();
 
         let mock = registry
             .bvn
@@ -151,10 +165,10 @@ mod tests {
         assert!(mock_alt.provider_reference.starts_with("mock_alt_bvn_"));
     }
 
-    #[test]
-    fn registry_rejects_unknown_driver_names() {
+    #[tokio::test]
+    async fn registry_rejects_unknown_driver_names() {
         let config = AppConfig::for_test();
-        let registry = ProviderRegistry::mocked(&config);
+        let registry = ProviderRegistry::mocked(&config).await.unwrap();
         let err = match registry.email.driver("ses") {
             Ok(_) => panic!("unknown driver should be rejected"),
             Err(err) => err,
@@ -165,5 +179,16 @@ mod tests {
             }
             other => panic!("expected validation error, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn registry_keeps_memory_cache_without_redis() {
+        let config = AppConfig::for_test();
+        let registry = ProviderRegistry::mocked(&config).await.unwrap();
+        assert_eq!(
+            registry.cache.available_drivers(),
+            vec!["memory".to_string()]
+        );
+        assert_eq!(registry.cache.default().unwrap().driver_name(), "memory");
     }
 }

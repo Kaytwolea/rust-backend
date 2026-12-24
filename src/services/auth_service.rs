@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    api::dto::auth::VerifyOtpResult,
+    api::{
+        dto::auth::VerifyOtpResult,
+        validation::{require_email, require_phone},
+    },
     config::AppConfig,
     domain::user::{OtpPurpose, User},
     error::{AppError, AppResult},
@@ -204,23 +207,9 @@ pub(crate) fn hash_secret(pepper: &str, value: &str) -> String {
 }
 
 fn normalize_email(raw: &str) -> AppResult<String> {
-    let email = raw.trim().to_ascii_lowercase();
-    if email.len() < 5 || !email.contains('@') || !email.contains('.') {
-        return Err(AppError::Validation("invalid email address".to_string()));
-    }
-    Ok(email)
+    require_email(raw)
 }
 
 fn normalize_phone(raw: &str) -> AppResult<String> {
-    let cleaned: String = raw
-        .trim()
-        .chars()
-        .filter(|c| c.is_ascii_digit() || *c == '+')
-        .collect();
-    if cleaned.len() < 10 || cleaned.len() > 16 {
-        return Err(AppError::Validation(
-            "invalid phone number (expected 10-16 characters, e.g. +2348012345678)".to_string(),
-        ));
-    }
-    Ok(cleaned)
+    require_phone(raw)
 }

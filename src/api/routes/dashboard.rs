@@ -1,7 +1,8 @@
 use axum::{extract::State, Json};
 
 use crate::{
-    api::auth_extractor::AuthUser, error::AppResult, services::dashboard_service::DashboardView,
+    api::{auth_extractor::AuthUser, dto::dashboard::DashboardView},
+    error::AppResult,
     AppState,
 };
 

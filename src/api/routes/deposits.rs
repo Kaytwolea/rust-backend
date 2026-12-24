@@ -4,38 +4,19 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use serde::Serialize;
 
 use crate::{
     api::{
         auth_extractor::AuthUser,
-        dto::{CreateDepositAddressRequest, QuoteQuery, SimulateDepositRequest},
+        dto::deposits::{
+            AddressesResponse, AssetsResponse, CreateDepositAddressRequest, DepositWebhookResponse,
+            DepositsListResponse, QuoteQuery, SimulateDepositRequest,
+        },
     },
-    domain::crypto::{CryptoDepositRecord, DepositAddress, RateQuote, SupportedCryptoAsset},
+    domain::crypto::{DepositAddress, RateQuote},
     error::{AppError, AppResult},
     AppState,
 };
-
-#[derive(Serialize)]
-pub struct AssetsResponse {
-    pub assets: Vec<SupportedCryptoAsset>,
-}
-
-#[derive(Serialize)]
-pub struct AddressesResponse {
-    pub addresses: Vec<DepositAddress>,
-}
-
-#[derive(Serialize)]
-pub struct DepositsListResponse {
-    pub deposits: Vec<CryptoDepositRecord>,
-}
-
-#[derive(Serialize)]
-pub struct DepositWebhookResponse {
-    pub deposit: CryptoDepositRecord,
-    pub idempotent_replay: bool,
-}
 
 pub async fn list_assets(State(state): State<AppState>) -> AppResult<Json<AssetsResponse>> {
     let assets = state.deposits.list_supported_assets().await?;

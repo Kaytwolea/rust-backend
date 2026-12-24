@@ -1,19 +1,13 @@
 use axum::{extract::State, Json};
-use serde::Serialize;
 
 use crate::{
-    api::{auth_extractor::AuthUser, dto::SubmitBvnRequest},
-    domain::user::KycProfile,
+    api::{
+        auth_extractor::AuthUser,
+        dto::kyc::{KycProfileResponse, SubmitBvnRequest},
+    },
     error::{AppError, AppResult},
     AppState,
 };
-
-#[derive(Serialize)]
-pub struct KycProfileResponse {
-    pub verified: bool,
-    pub full_name: String,
-    pub profile: KycProfile,
-}
 
 pub async fn submit_bvn(
     State(state): State<AppState>,

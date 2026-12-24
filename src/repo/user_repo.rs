@@ -124,91 +124,12 @@ impl UserRepo {
         row.map(parse_user_row).transpose()
     }
 
-    pub async fn store_otp(
+    pub async fn mark_channel_verified(
         &self,
         user_id: &str,
         purpose: OtpPurpose,
-        target: &str,
-        code_hash: &str,
-        expires_at: DateTime<Utc>,
-    ) -> AppResult<()> {
-        let now = Utc::now().to_rfc3339();
-        let id = new_id();
-
-        let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "UPDATE otp_codes SET consumed_at = ? WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL",
-        )
-        .bind(&now)
-        .bind(user_id)
-        .bind(purpose.as_str())
-        .execute(&mut *tx)
-        .await?;
-
-        sqlx::query(
-            r#"
-            INSERT INTO otp_codes (id, user_id, purpose, target, code_hash, expires_at, consumed_at, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
-            "#,
-        )
-        .bind(&id)
-        .bind(user_id)
-        .bind(purpose.as_str())
-        .bind(target)
-        .bind(code_hash)
-        .bind(expires_at.to_rfc3339())
-        .bind(&now)
-        .execute(&mut *tx)
-        .await?;
-
-        tx.commit().await?;
-        Ok(())
-    }
-
-    pub async fn verify_and_consume_otp(
-        &self,
-        user_id: &str,
-        purpose: OtpPurpose,
-        code_hash: &str,
     ) -> AppResult<User> {
-        let now = Utc::now();
-        let now_str = now.to_rfc3339();
-
-        let mut tx = self.pool.begin().await?;
-        let row = sqlx::query(
-            r#"
-            SELECT id, code_hash, expires_at
-            FROM otp_codes
-            WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL
-            ORDER BY created_at DESC
-            LIMIT 1
-            "#,
-        )
-        .bind(user_id)
-        .bind(purpose.as_str())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| {
-            AppError::Validation("no active OTP found; please request a new code".to_string())
-        })?;
-
-        let otp_id: String = row.get("id");
-        let stored_hash: String = row.get("code_hash");
-        let expires_str: String = row.get("expires_at");
-        let expires_at = parse_ts(&expires_str)?;
-
-        if now > expires_at {
-            return Err(AppError::Validation("OTP code has expired".to_string()));
-        }
-        if stored_hash != code_hash {
-            return Err(AppError::Validation("invalid OTP code".to_string()));
-        }
-
-        sqlx::query("UPDATE otp_codes SET consumed_at = ? WHERE id = ?")
-            .bind(&now_str)
-            .bind(&otp_id)
-            .execute(&mut *tx)
-            .await?;
+        let now_str = Utc::now().to_rfc3339();
 
         match purpose {
             OtpPurpose::EmailVerification => {
@@ -218,7 +139,7 @@ impl UserRepo {
                 .bind(&now_str)
                 .bind(&now_str)
                 .bind(user_id)
-                .execute(&mut *tx)
+                .execute(&self.pool)
                 .await?;
             }
             OtpPurpose::PhoneVerification => {
@@ -228,16 +149,14 @@ impl UserRepo {
                 .bind(&now_str)
                 .bind(&now_str)
                 .bind(user_id)
-                .execute(&mut *tx)
+                .execute(&self.pool)
                 .await?;
             }
         }
 
-        let sql = format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?");
-        let user_row = sqlx::query(&sql).bind(user_id).fetch_one(&mut *tx).await?;
-
-        tx.commit().await?;
-        parse_user_row(user_row)
+        self.find_by_id(user_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("user not found".to_string()))
     }
 
     pub async fn mark_last_login(&self, user_id: &str) -> AppResult<User> {

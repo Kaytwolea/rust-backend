@@ -2,7 +2,7 @@
 
 A scalable, best-practices Rust backend for **instant crypto-to-NGN conversion (zero crypto custody)** and **NGN bank payouts**, built with **Axum**, **Tokio**, **SQLx**, and a **double-entry NGN ledger**.
 
-Every external dependency (Email OTP, SMS OTP, BVN KYC, Crypto Off-Ramp, NGN Bank Payouts) is a **contract** in `src/providers/traits.rs`. A Laravel-style **manager** in `src/providers/manager.rs` registers named drivers for each contract and resolves the active driver from config or at runtime. Mock implementations live in `src/providers/mocks.rs`.
+Every external dependency (Email OTP, SMS OTP, BVN KYC, Crypto Off-Ramp, NGN Bank Payouts, Cache) is a **contract** in `src/providers/traits.rs`. A Laravel-style **manager** in `src/providers/manager.rs` registers named drivers for each contract and resolves the active driver from config or at runtime. Mock implementations live in `src/providers/mocks.rs`. The default cache driver is in-memory (`src/providers/cache.rs`).
 
 API reference: [`docs/API.md`](docs/API.md)  
 OpenAPI 3.0 spec (Postman / Insomnia / Swagger UI): [`docs/openapi.yaml`](docs/openapi.yaml)
@@ -19,6 +19,7 @@ OpenAPI 3.0 spec (Postman / Insomnia / Swagger UI): [`docs/openapi.yaml`](docs/o
   - Balance debits use an atomic SQL guard (`WHERE id = ? AND balance_kobo >= ?`) inside a DB transaction to prevent race conditions and overdrafts.
   - Failed bank payouts automatically post a double-entry reversal back to the user's NGN account.
 - **KYC Gating**: Users must verify both email and phone OTPs to receive a JWT, and verify their 11-digit BVN before generating deposit addresses or initiating bank payouts. Raw BVNs are never stored — only a keyed SHA-256 hash and the last 4 digits.
+- **Encrypted OTP cache**: OTP codes and attempt metadata are encrypted with AES-256-GCM and stored in the cache with a TTL. Successful verification deletes the cache entry immediately.
 
 ---
 
@@ -32,13 +33,16 @@ src/
 ├── error.rs              # Structured JSON error responses { "error": { "code", "message" } }
 ├── domain/               # Money (Kobo), User/KYC, Ledger, Crypto, Payout domain types
 ├── providers/
-│   ├── traits.rs         # Provider contracts (Email, SMS, BVN, CryptoOffRamp, BankPayout)
+│   ├── traits.rs         # Provider contracts (Email, SMS, BVN, CryptoOffRamp, BankPayout, Cache)
 │   ├── manager.rs        # Thread-safe ProviderManager + driver type aliases
+│   ├── cache.rs          # In-memory TTL cache driver
 │   ├── mocks.rs          # Deterministic mocks + HMAC-SHA256 webhook verification
 │   └── mod.rs            # ProviderRegistry holding one manager per feature
 ├── repo/                 # SQLx repositories (users, double-entry ledger, crypto, payouts)
-├── services/             # Business logic (auth, kyc, dashboard, deposits, payouts)
-└── api/                  # Axum router, JWT extractor, DTOs, middleware, route handlers
+├── services/             # Business logic (auth, otp_store, kyc, dashboard, deposits, payouts)
+└── api/
+    ├── dto/              # Request/response DTOs grouped by auth, kyc, dashboard, deposits, payouts
+    └── routes/           # Axum handlers grouped by the same domains
 docs/
 ├── API.md                # Human-readable endpoint documentation
 └── openapi.yaml          # OpenAPI 3.0 specification
@@ -47,7 +51,7 @@ migrations_postgres/      # Production PostgreSQL equivalent schema
 tests/end_to_end.rs       # Full HTTP end-to-end integration tests
 ```
 
-The running server currently uses **SQLite** (`DATABASE_URL=sqlite://crypto_ngn.db?mode=rwc`). SQLite is a full relational database: the schema includes users, OTPs, KYC, the double-entry ledger, deposits, and payouts. `migrations_postgres/` is the production PostgreSQL equivalent; the application is not wired to Postgres yet.
+The running server currently uses **SQLite** (`DATABASE_URL=sqlite://crypto_ngn.db?mode=rwc`). SQLite is a full relational database: the schema includes users, KYC, the double-entry ledger, deposits, and payouts. OTP codes are not stored in the database; they live in the encrypted TTL cache. `migrations_postgres/` is the production PostgreSQL equivalent; the application is not wired to Postgres yet.
 
 ---
 
@@ -141,13 +145,16 @@ Default local values:
 | `JWT_TTL_SECONDS` | Token lifetime. Default `86400`. |
 | `CRYPTO_WEBHOOK_SECRET` | HMAC secret for `X-Webhook-Signature` on crypto deposit webhooks. |
 | `PAYOUT_WEBHOOK_SECRET` | HMAC secret for `X-Webhook-Signature` on bank payout webhooks. |
-| `OTP_TTL_SECONDS` | OTP lifetime. Default `600`. |
+| `OTP_TTL_SECONDS` | OTP cache lifetime. Default `600` (10 minutes). |
+| `OTP_MAX_ATTEMPTS` | Failed OTP attempts before the cached code is deleted. Default `5`. |
+| `OTP_ENCRYPTION_KEY` | Secret used to derive the AES-256-GCM key for cached OTPs. Change this outside local development. A 64-character hex value is used as a raw 32-byte key. |
 | `ALLOW_DEV_ENDPOINTS` | Enables `POST /api/v1/dev/simulate-deposit`. Keep `true` locally. |
 | `EMAIL_DRIVER` | Active email driver. Default `mock`. |
 | `SMS_DRIVER` | Active SMS driver. Default `mock`. |
 | `BVN_DRIVER` | Active BVN driver. Default `mock`. Registered demo drivers: `mock`, `mock_alt`. |
 | `CRYPTO_DRIVER` | Active crypto off-ramp driver. Default `mock`. |
 | `PAYOUT_DRIVER` | Active bank payout driver. Default `mock`. |
+| `CACHE_DRIVER` | Active cache driver. Default `memory`. A Redis driver slot is reserved (`REDIS_URL`) and is not implemented yet. |
 | `RUST_LOG` | Log filter. Mock OTP codes are printed at `info`. |
 
 SQLite migrations run automatically on startup. You do not need a separate database server for local use.
@@ -254,8 +261,9 @@ Each external feature uses a contract + manager pair:
 | BVN KYC | `BvnProvider` | `BvnManager` | `BVN_DRIVER` |
 | Crypto off-ramp | `CryptoOffRampProvider` | `CryptoOffRampManager` | `CRYPTO_DRIVER` |
 | Bank payouts | `BankPayoutProvider` | `BankPayoutManager` | `PAYOUT_DRIVER` |
+| Cache | `CacheProvider` | `CacheManager` | `CACHE_DRIVER` |
 
-Every env var defaults to `mock`. Services resolve the active driver through the manager:
+Email, SMS, BVN, crypto, and payout env vars default to `mock`. `CACHE_DRIVER` defaults to `memory`. Services resolve the active driver through the manager:
 
 ```rust
 self.providers.bvn.default()?.lookup_bvn(bvn).await?;

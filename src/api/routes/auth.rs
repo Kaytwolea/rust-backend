@@ -1,21 +1,13 @@
 use axum::{extract::State, http::StatusCode, Json};
-use serde::Serialize;
 
 use crate::{
-    api::dto::{
-        MessageResponse, RegisterRequest, ResendOtpRequest, VerifyEmailRequest, VerifyPhoneRequest,
+    api::dto::auth::{
+        MessageResponse, RegisterRequest, RegisterResponse, ResendOtpRequest, VerifyEmailRequest,
+        VerifyOtpResult, VerifyPhoneRequest,
     },
-    domain::user::User,
     error::AppResult,
-    services::auth_service::VerifyOtpResult,
     AppState,
 };
-
-#[derive(Serialize)]
-pub struct RegisterResponse {
-    pub user: User,
-    pub message: &'static str,
-}
 
 pub async fn register(
     State(state): State<AppState>,

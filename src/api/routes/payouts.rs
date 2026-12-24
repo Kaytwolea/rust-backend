@@ -4,33 +4,19 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use serde::Serialize;
 
 use crate::{
     api::{
         auth_extractor::AuthUser,
-        dto::{InitiatePayoutRequest, ResolveAccountRequest},
+        dto::payouts::{
+            BanksResponse, InitiatePayoutRequest, InitiatePayoutResponse, PayoutsListResponse,
+            ResolveAccountRequest,
+        },
     },
-    domain::payout::{BankInfo, BankPayout, ResolvedBankAccount},
+    domain::payout::{BankPayout, ResolvedBankAccount},
     error::{AppError, AppResult},
     AppState,
 };
-
-#[derive(Serialize)]
-pub struct BanksResponse {
-    pub banks: Vec<BankInfo>,
-}
-
-#[derive(Serialize)]
-pub struct InitiatePayoutResponse {
-    pub payout: BankPayout,
-    pub idempotent_replay: bool,
-}
-
-#[derive(Serialize)]
-pub struct PayoutsListResponse {
-    pub payouts: Vec<BankPayout>,
-}
 
 pub async fn list_banks(State(state): State<AppState>) -> AppResult<Json<BanksResponse>> {
     let banks = state.payouts.list_banks().await?;

@@ -8,6 +8,7 @@ HTTP API for instant crypto-to-NGN conversion (zero crypto custody) and NGN bank
 - Every response includes an `x-request-id` header
 - CORS is permissive (`Access-Control-Allow-Origin: *`)
 - Primary IDs are 32-character lowercase hex UUIDs with no hyphens
+- OTP codes are encrypted with AES-256-GCM and stored in the cache with a TTL, not in the database
 - Machine-readable contract: [`docs/openapi.yaml`](openapi.yaml)
 
 Import `docs/openapi.yaml` into Postman, Insomnia, or Swagger UI.
@@ -161,6 +162,8 @@ Mock email/SMS providers log OTP codes to the server console:
 
 A JWT is returned only after **both** email and phone are verified.
 
+OTP codes, attempt counts, and expiry metadata are encrypted before they are written to the cache. The default TTL is 10 minutes (`OTP_TTL_SECONDS=600`). A successful verification deletes the cached OTP immediately. After `OTP_MAX_ATTEMPTS` failed tries, the cached OTP is deleted and a new code must be requested.
+
 ### `POST /api/v1/auth/register`
 
 Creates a user, a zero-balance NGN ledger account, and sends email + SMS OTPs.
@@ -248,7 +251,7 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
 
 **Errors**
 
-- `400 VALIDATION_ERROR` — `"invalid OTP code"`, `"OTP code has expired"`, `"no active OTP found; please request a new code"`
+- `400 VALIDATION_ERROR` — `"invalid OTP code"`, `"OTP code has expired"`, `"no active OTP found; please request a new code"`, `"too many invalid OTP attempts; please request a new code"`
 - `404 NOT_FOUND` — `"user not found"`
 
 ### `POST /api/v1/auth/verify-phone`

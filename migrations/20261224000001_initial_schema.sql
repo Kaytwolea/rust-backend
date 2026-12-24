@@ -21,18 +21,6 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS otp_codes (
-    id TEXT PRIMARY KEY NOT NULL,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    purpose TEXT NOT NULL CHECK (purpose IN ('email_verification', 'phone_verification')),
-    target TEXT NOT NULL,
-    code_hash TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    consumed_at TEXT,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_otp_codes_lookup ON otp_codes(user_id, purpose, consumed_at);
-
 CREATE TABLE IF NOT EXISTS kyc_profiles (
     id TEXT PRIMARY KEY NOT NULL,
     user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,

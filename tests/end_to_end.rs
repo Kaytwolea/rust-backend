@@ -542,7 +542,6 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     let primary_ids: Vec<String> = sqlx::query_scalar(
         r#"
         SELECT id FROM users
-        UNION ALL SELECT id FROM otp_codes
         UNION ALL SELECT id FROM kyc_profiles
         UNION ALL SELECT id FROM ledger_accounts
         UNION ALL SELECT id FROM ledger_transactions

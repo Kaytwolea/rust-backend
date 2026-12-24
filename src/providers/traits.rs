@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
@@ -113,4 +115,12 @@ pub trait BankPayoutProvider: Send + Sync {
         signature: &str,
         payload: &[u8],
     ) -> AppResult<BankPayoutWebhookEvent>;
+}
+
+#[async_trait]
+pub trait CacheProvider: Send + Sync {
+    fn driver_name(&self) -> &'static str;
+    async fn get(&self, key: &str) -> AppResult<Option<Vec<u8>>>;
+    async fn set_with_ttl(&self, key: &str, value: Vec<u8>, ttl: Duration) -> AppResult<()>;
+    async fn delete(&self, key: &str) -> AppResult<()>;
 }

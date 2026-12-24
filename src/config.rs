@@ -10,12 +10,15 @@ pub struct AppConfig {
     pub crypto_webhook_secret: String,
     pub payout_webhook_secret: String,
     pub otp_ttl_seconds: i64,
+    pub otp_max_attempts: u32,
+    pub otp_encryption_key: String,
     pub allow_dev_endpoints: bool,
     pub email_driver: String,
     pub sms_driver: String,
     pub bvn_driver: String,
     pub crypto_driver: String,
     pub payout_driver: String,
+    pub cache_driver: String,
 }
 
 impl AppConfig {
@@ -43,14 +46,21 @@ impl AppConfig {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(600),
+            otp_max_attempts: env::var("OTP_MAX_ATTEMPTS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(5),
+            otp_encryption_key: env::var("OTP_ENCRYPTION_KEY")
+                .unwrap_or_else(|_| "dev-otp-encryption-key-change-in-production".to_string()),
             allow_dev_endpoints: env::var("ALLOW_DEV_ENDPOINTS")
                 .map(|v| v.eq_ignore_ascii_case("true") || v == "1")
                 .unwrap_or(true),
-            email_driver: driver_from_env("EMAIL_DRIVER"),
-            sms_driver: driver_from_env("SMS_DRIVER"),
-            bvn_driver: driver_from_env("BVN_DRIVER"),
-            crypto_driver: driver_from_env("CRYPTO_DRIVER"),
-            payout_driver: driver_from_env("PAYOUT_DRIVER"),
+            email_driver: driver_from_env("EMAIL_DRIVER", "mock"),
+            sms_driver: driver_from_env("SMS_DRIVER", "mock"),
+            bvn_driver: driver_from_env("BVN_DRIVER", "mock"),
+            crypto_driver: driver_from_env("CRYPTO_DRIVER", "mock"),
+            payout_driver: driver_from_env("PAYOUT_DRIVER", "mock"),
+            cache_driver: driver_from_env("CACHE_DRIVER", "memory"),
         }
     }
 
@@ -64,20 +74,23 @@ impl AppConfig {
             crypto_webhook_secret: "test-crypto-webhook-secret".to_string(),
             payout_webhook_secret: "test-payout-webhook-secret".to_string(),
             otp_ttl_seconds: 600,
+            otp_max_attempts: 5,
+            otp_encryption_key: "test-otp-encryption-key".to_string(),
             allow_dev_endpoints: true,
             email_driver: "mock".to_string(),
             sms_driver: "mock".to_string(),
             bvn_driver: "mock".to_string(),
             crypto_driver: "mock".to_string(),
             payout_driver: "mock".to_string(),
+            cache_driver: "memory".to_string(),
         }
     }
 }
 
-fn driver_from_env(key: &str) -> String {
+fn driver_from_env(key: &str, default: &str) -> String {
     env::var(key)
         .ok()
         .map(|value| value.trim().to_ascii_lowercase())
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "mock".to_string())
+        .unwrap_or_else(|| default.to_string())
 }

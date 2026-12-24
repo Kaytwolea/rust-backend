@@ -1,15 +1,17 @@
-use chrono::{Duration, Utc};
+use chrono::Utc;
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    api::dto::auth::VerifyOtpResult,
     config::AppConfig,
     domain::user::{OtpPurpose, User},
     error::{AppError, AppResult},
     providers::ProviderRegistry,
     repo::user_repo::UserRepo,
+    services::otp_store::OtpStore,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -20,25 +22,26 @@ pub struct JwtClaims {
     pub exp: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct VerifyOtpResult {
-    pub user: User,
-    pub access_token: Option<String>,
-}
-
 #[derive(Clone)]
 pub struct AuthService {
     config: AppConfig,
     users: UserRepo,
     providers: ProviderRegistry,
+    otps: OtpStore,
 }
 
 impl AuthService {
-    pub fn new(config: AppConfig, users: UserRepo, providers: ProviderRegistry) -> Self {
+    pub fn new(
+        config: AppConfig,
+        users: UserRepo,
+        providers: ProviderRegistry,
+        otps: OtpStore,
+    ) -> Self {
         Self {
             config,
             users,
             providers,
+            otps,
         }
     }
 
@@ -62,10 +65,12 @@ impl AuthService {
             .await?
             .ok_or_else(|| AppError::NotFound("user not found".to_string()))?;
 
-        let code_hash = hash_secret(&self.config.jwt_secret, code.trim());
+        self.otps
+            .verify_and_consume(&user.id, OtpPurpose::EmailVerification, code.trim())
+            .await?;
         let updated = self
             .users
-            .verify_and_consume_otp(&user.id, OtpPurpose::EmailVerification, &code_hash)
+            .mark_channel_verified(&user.id, OtpPurpose::EmailVerification)
             .await?;
 
         let (user, access_token) = self.maybe_issue_login(&updated).await?;
@@ -81,10 +86,12 @@ impl AuthService {
             .await?
             .ok_or_else(|| AppError::NotFound("user not found".to_string()))?;
 
-        let code_hash = hash_secret(&self.config.jwt_secret, code.trim());
+        self.otps
+            .verify_and_consume(&user.id, OtpPurpose::PhoneVerification, code.trim())
+            .await?;
         let updated = self
             .users
-            .verify_and_consume_otp(&user.id, OtpPurpose::PhoneVerification, &code_hash)
+            .mark_channel_verified(&user.id, OtpPurpose::PhoneVerification)
             .await?;
 
         let (user, access_token) = self.maybe_issue_login(&updated).await?;
@@ -155,13 +162,11 @@ impl AuthService {
 
     async fn send_otp(&self, user: &User, purpose: OtpPurpose) -> AppResult<()> {
         let code = generate_6_digit_otp();
-        let code_hash = hash_secret(&self.config.jwt_secret, &code);
-        let expires_at = Utc::now() + Duration::seconds(self.config.otp_ttl_seconds);
 
         match purpose {
             OtpPurpose::EmailVerification => {
-                self.users
-                    .store_otp(&user.id, purpose, &user.email, &code_hash, expires_at)
+                self.otps
+                    .store(&user.id, purpose, &user.email, &code)
                     .await?;
                 self.providers
                     .email
@@ -170,8 +175,8 @@ impl AuthService {
                     .await?;
             }
             OtpPurpose::PhoneVerification => {
-                self.users
-                    .store_otp(&user.id, purpose, &user.phone, &code_hash, expires_at)
+                self.otps
+                    .store(&user.id, purpose, &user.phone, &code)
                     .await?;
                 self.providers
                     .sms

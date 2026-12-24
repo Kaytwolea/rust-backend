@@ -7,6 +7,7 @@ info:
 
     Application errors use `{ "error": { "code", "message" } }`.
     Primary IDs are 32-character lowercase hex UUIDs with no hyphens.
+    OTP codes are encrypted with AES-256-GCM and stored in the cache with a TTL.
     Import this file into Postman, Insomnia, or Swagger UI.
 
     Local defaults:
@@ -71,7 +72,7 @@ paths:
     post:
       tags: [Auth]
       summary: Register with email and phone
-      description: Creates the user and NGN ledger account, then sends email and SMS OTPs.
+      description: Creates the user and NGN ledger account, then sends email and SMS OTPs. OTPs are stored encrypted in the cache with a TTL.
       operationId: register
       requestBody:
         required: true
@@ -125,7 +126,7 @@ paths:
     post:
       tags: [Auth]
       summary: Verify email OTP
-      description: Returns a JWT only when phone is already verified.
+      description: Decrypts the cached email OTP, deletes it on success, and returns a JWT only when phone is already verified.
       operationId: verifyEmail
       requestBody:
         required: true
@@ -171,7 +172,7 @@ paths:
     post:
       tags: [Auth]
       summary: Verify phone OTP
-      description: Returns a JWT when email is already verified.
+      description: Decrypts the cached phone OTP, deletes it on success, and returns a JWT when email is already verified.
       operationId: verifyPhone
       requestBody:
         required: true

@@ -19,7 +19,8 @@ use crate::{
     },
     services::{
         auth_service::AuthService, dashboard_service::DashboardService,
-        deposit_service::DepositService, kyc_service::KycService, payout_service::PayoutService,
+        deposit_service::DepositService, kyc_service::KycService, otp_store::OtpStore,
+        payout_service::PayoutService,
     },
 };
 
@@ -47,7 +48,18 @@ impl AppState {
         let crypto_repo = CryptoRepo::new(pool.clone());
         let payout_repo = PayoutRepo::new(pool.clone());
 
-        let auth = AuthService::new(config.clone(), user_repo.clone(), providers.clone());
+        providers
+            .cache
+            .default()
+            .expect("configured cache driver must be registered");
+        let otps = OtpStore::new(
+            providers.cache.clone(),
+            &config.otp_encryption_key,
+            config.otp_ttl_seconds,
+            config.otp_max_attempts,
+        )
+        .expect("OTP store configuration must be valid");
+        let auth = AuthService::new(config.clone(), user_repo.clone(), providers.clone(), otps);
         let kyc = KycService::new(config.clone(), user_repo.clone(), providers.clone());
         let dashboard = DashboardService::new(user_repo.clone(), ledger_repo, providers.clone());
         let deposits = DepositService::new(user_repo.clone(), crypto_repo, providers.clone());

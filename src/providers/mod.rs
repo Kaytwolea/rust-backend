@@ -1,3 +1,4 @@
+pub mod cache;
 pub mod manager;
 pub mod mocks;
 pub mod traits;
@@ -7,18 +8,21 @@ use std::sync::Arc;
 use crate::{
     config::AppConfig,
     providers::{
+        cache::InMemoryCacheProvider,
         mocks::{
             MockAltBvnProvider, MockBankPayoutProvider, MockBvnProvider, MockCryptoOffRampProvider,
             MockEmailProvider, MockNotificationStore, MockSmsProvider,
         },
         traits::{
-            BankPayoutProvider, BvnProvider, CryptoOffRampProvider, EmailProvider, SmsProvider,
+            BankPayoutProvider, BvnProvider, CacheProvider, CryptoOffRampProvider, EmailProvider,
+            SmsProvider,
         },
     },
 };
 
 pub use manager::{
-    BankPayoutManager, BvnManager, CryptoOffRampManager, EmailManager, ProviderManager, SmsManager,
+    BankPayoutManager, BvnManager, CacheManager, CryptoOffRampManager, EmailManager,
+    ProviderManager, SmsManager,
 };
 
 /// Dependency injection container for all external service providers.
@@ -30,6 +34,7 @@ pub struct ProviderRegistry {
     pub bvn: BvnManager,
     pub crypto_offramp: CryptoOffRampManager,
     pub bank_payout: BankPayoutManager,
+    pub cache: CacheManager,
     pub mock_notifications: Option<MockNotificationStore>,
 }
 
@@ -72,12 +77,19 @@ impl ProviderRegistry {
             )) as Arc<dyn BankPayoutProvider>,
         );
 
+        let cache = CacheManager::new("cache", &config.cache_driver);
+        cache.register(
+            "memory",
+            Arc::new(InMemoryCacheProvider::new()) as Arc<dyn CacheProvider>,
+        );
+
         Self {
             email,
             sms,
             bvn,
             crypto_offramp,
             bank_payout,
+            cache,
             mock_notifications: Some(notifications),
         }
     }

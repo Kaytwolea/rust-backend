@@ -6,7 +6,8 @@ use std::{
 use crate::{
     error::{AppError, AppResult},
     providers::traits::{
-        BankPayoutProvider, BvnProvider, CryptoOffRampProvider, EmailProvider, SmsProvider,
+        BankPayoutProvider, BvnProvider, CacheProvider, CryptoOffRampProvider, EmailProvider,
+        SmsProvider,
     },
 };
 
@@ -15,6 +16,7 @@ pub type SmsManager = ProviderManager<dyn SmsProvider>;
 pub type BvnManager = ProviderManager<dyn BvnProvider>;
 pub type CryptoOffRampManager = ProviderManager<dyn CryptoOffRampProvider>;
 pub type BankPayoutManager = ProviderManager<dyn BankPayoutProvider>;
+pub type CacheManager = ProviderManager<dyn CacheProvider>;
 
 /// Thread-safe Laravel-style manager that registers named drivers for one contract.
 pub struct ProviderManager<T: ?Sized + Send + Sync> {

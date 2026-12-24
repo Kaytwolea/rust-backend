@@ -6,6 +6,7 @@ info:
     Instant crypto-to-NGN conversion with zero crypto custody, plus NGN bank payouts.
 
     Application errors use `{ "error": { "code", "message" } }`.
+    Primary IDs are 32-character lowercase hex UUIDs with no hyphens.
     Import this file into Postman, Insomnia, or Swagger UI.
 
     Local defaults:
@@ -90,12 +91,21 @@ paths:
                 $ref: "#/components/schemas/RegisterResponse"
               example:
                 user:
-                  id: 2e344693-9e03-4af6-bc3a-6f66935ae147
+                  id: 2e3446939e034af6bc3a6f66935ae147
                   email: user@example.com
                   phone: "+2348012345678"
+                  first_name: null
+                  last_name: null
+                  middle_name: null
+                  date_of_birth: null
+                  gender: null
+                  status: active
                   email_verified: false
                   phone_verified: false
                   kyc_verified: false
+                  last_login_at: null
+                  email_verified_at: null
+                  phone_verified_at: null
                   created_at: "2026-12-24T21:29:28.318194647Z"
                   updated_at: "2026-12-24T21:29:28.318194647Z"
                 message: Verification OTPs sent to email and phone number
@@ -135,12 +145,21 @@ paths:
                 $ref: "#/components/schemas/VerifyOtpResult"
               example:
                 user:
-                  id: 2e344693-9e03-4af6-bc3a-6f66935ae147
+                  id: 2e3446939e034af6bc3a6f66935ae147
                   email: user@example.com
                   phone: "+2348012345678"
+                  first_name: null
+                  last_name: null
+                  middle_name: null
+                  date_of_birth: null
+                  gender: null
+                  status: active
                   email_verified: true
                   phone_verified: false
                   kyc_verified: false
+                  last_login_at: null
+                  email_verified_at: "2026-12-24T21:29:34.510931242Z"
+                  phone_verified_at: null
                   created_at: "2026-12-24T21:29:28.318194647Z"
                   updated_at: "2026-12-24T21:29:34.510931242Z"
                 access_token: null
@@ -172,12 +191,21 @@ paths:
                 $ref: "#/components/schemas/VerifyOtpResult"
               example:
                 user:
-                  id: 2e344693-9e03-4af6-bc3a-6f66935ae147
+                  id: 2e3446939e034af6bc3a6f66935ae147
                   email: user@example.com
                   phone: "+2348012345678"
+                  first_name: null
+                  last_name: null
+                  middle_name: null
+                  date_of_birth: null
+                  gender: null
+                  status: active
                   email_verified: true
                   phone_verified: true
                   kyc_verified: false
+                  last_login_at: "2026-12-24T21:29:34.548705720Z"
+                  email_verified_at: "2026-12-24T21:29:34.510931242Z"
+                  phone_verified_at: "2026-12-24T21:29:34.548705720Z"
                   created_at: "2026-12-24T21:29:28.318194647Z"
                   updated_at: "2026-12-24T21:29:34.548705720Z"
                 access_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.example.signature
@@ -245,7 +273,8 @@ paths:
                 verified: true
                 full_name: Ibrahim Musa Suleiman
                 profile:
-                  user_id: 2e344693-9e03-4af6-bc3a-6f66935ae147
+                  id: c1a2b3c4d5e6f708192a3b4c5d6e7f80
+                  user_id: 2e3446939e034af6bc3a6f66935ae147
                   bvn_last4: "7891"
                   first_name: Ibrahim
                   last_name: Suleiman
@@ -395,8 +424,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/DepositAddress"
               example:
-                id: ae167516-1a18-48d7-a2c4-1266c0f4aa00
-                user_id: 2e344693-9e03-4af6-bc3a-6f66935ae147
+                id: ae1675161a1848d7a2c41266c0f4aa00
+                user_id: 2e3446939e034af6bc3a6f66935ae147
                 asset: USDT
                 network: TRC20
                 address: TDE0F015945491A00EDCDDF56E880F7AA8
@@ -668,8 +697,7 @@ paths:
           in: path
           required: true
           schema:
-            type: string
-            format: uuid
+            $ref: "#/components/schemas/HyphenlessId"
       responses:
         "200":
           description: Payout
@@ -1013,12 +1041,18 @@ components:
       properties:
         message:
           type: string
+    HyphenlessId:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+      description: 32-character lowercase hex UUID with no hyphens
+      example: 2e3446939e034af6bc3a6f66935ae147
     User:
       type: object
       required:
         - id
         - email
         - phone
+        - status
         - email_verified
         - phone_verified
         - kyc_verified
@@ -1026,18 +1060,47 @@ components:
         - updated_at
       properties:
         id:
-          type: string
-          format: uuid
+          $ref: "#/components/schemas/HyphenlessId"
         email:
           type: string
         phone:
           type: string
+        first_name:
+          type: string
+          nullable: true
+        last_name:
+          type: string
+          nullable: true
+        middle_name:
+          type: string
+          nullable: true
+        date_of_birth:
+          type: string
+          nullable: true
+        gender:
+          type: string
+          nullable: true
+        status:
+          type: string
+          example: active
         email_verified:
           type: boolean
         phone_verified:
           type: boolean
         kyc_verified:
           type: boolean
+        last_login_at:
+          type: string
+          format: date-time
+          nullable: true
+        email_verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        phone_verified_at:
+          type: string
+          format: date-time
+          nullable: true
         created_at:
           type: string
           format: date-time
@@ -1064,8 +1127,10 @@ components:
     KycProfile:
       type: object
       properties:
+        id:
+          $ref: "#/components/schemas/HyphenlessId"
         user_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         bvn_last4:
           type: string
         first_name:
@@ -1140,9 +1205,9 @@ components:
       type: object
       properties:
         id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         user_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         asset:
           type: string
         network:
@@ -1169,11 +1234,11 @@ components:
       type: object
       properties:
         id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         user_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         deposit_address_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         provider_event_id:
           type: string
         asset:
@@ -1192,7 +1257,7 @@ components:
         ngn_amount:
           type: string
         ledger_transaction_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         status:
           type: string
           enum: [converted_and_credited]
@@ -1248,9 +1313,9 @@ components:
       type: object
       properties:
         entry_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         transaction_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         tx_type:
           type: string
           enum: [crypto_deposit_credit, bank_payout_debit, bank_payout_reversal]
@@ -1324,9 +1389,9 @@ components:
       type: object
       properties:
         id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         user_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         idempotency_key:
           type: string
         bank_code:
@@ -1354,9 +1419,10 @@ components:
           type: string
           nullable: true
         debit_ledger_tx_id:
-          type: string
+          $ref: "#/components/schemas/HyphenlessId"
         reversal_ledger_tx_id:
-          type: string
+          allOf:
+            - $ref: "#/components/schemas/HyphenlessId"
           nullable: true
         created_at:
           type: string

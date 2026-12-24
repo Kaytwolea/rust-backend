@@ -1,6 +1,5 @@
 use chrono::Utc;
 use sqlx::{Row, SqlitePool};
-use uuid::Uuid;
 
 use crate::{
     domain::{
@@ -8,6 +7,7 @@ use crate::{
         money::Kobo,
     },
     error::{AppError, AppResult},
+    ids::new_id,
     providers::traits::GeneratedDepositAddress,
     repo::{ledger_repo::post_crypto_deposit_credit_tx, user_repo::parse_ts},
 };
@@ -51,7 +51,7 @@ impl CryptoRepo {
     ) -> AppResult<DepositAddress> {
         let now = Utc::now();
         let now_str = now.to_rfc3339();
-        let id = Uuid::new_v4().to_string();
+        let id = new_id();
 
         sqlx::query(
             r#"
@@ -194,7 +194,7 @@ impl CryptoRepo {
 
         let now = Utc::now();
         let now_str = now.to_rfc3339();
-        let deposit_id = Uuid::new_v4().to_string();
+        let deposit_id = new_id();
 
         sqlx::query(
             r#"

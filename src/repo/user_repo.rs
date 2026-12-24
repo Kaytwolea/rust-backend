@@ -1,15 +1,14 @@
 use chrono::{DateTime, Utc};
 use sqlx::{Row, SqlitePool};
-use uuid::Uuid;
 
 use crate::{
-    domain::{
-        ledger::user_ngn_account_id,
-        user::{KycProfile, OtpPurpose, User},
-    },
+    domain::user::{KycProfile, OtpPurpose, User},
     error::{AppError, AppResult},
+    ids::new_id,
     providers::traits::BvnDetails,
 };
+
+const USER_COLUMNS: &str = "id, email, phone, first_name, last_name, middle_name, date_of_birth, gender, status, email_verified, phone_verified, kyc_verified, last_login_at, email_verified_at, phone_verified_at, created_at, updated_at";
 
 #[derive(Clone)]
 pub struct UserRepo {
@@ -24,8 +23,8 @@ impl UserRepo {
     pub async fn create_user(&self, email: &str, phone: &str) -> AppResult<User> {
         let now = Utc::now();
         let now_str = now.to_rfc3339();
-        let user_id = Uuid::new_v4().to_string();
-        let ledger_account_id = user_ngn_account_id(&user_id);
+        let user_id = new_id();
+        let ledger_account_id = new_id();
 
         let mut tx = self.pool.begin().await?;
 
@@ -43,8 +42,12 @@ impl UserRepo {
 
         sqlx::query(
             r#"
-            INSERT INTO users (id, email, phone, email_verified, phone_verified, kyc_verified, created_at, updated_at)
-            VALUES (?, ?, ?, 0, 0, 0, ?, ?)
+            INSERT INTO users (
+                id, email, phone, first_name, last_name, middle_name, date_of_birth, gender,
+                status, email_verified, phone_verified, kyc_verified, last_login_at,
+                email_verified_at, phone_verified_at, created_at, updated_at
+            )
+            VALUES (?, ?, ?, NULL, NULL, NULL, NULL, NULL, 'active', 0, 0, 0, NULL, NULL, NULL, ?, ?)
             "#,
         )
         .bind(&user_id)
@@ -74,43 +77,49 @@ impl UserRepo {
             id: user_id,
             email: email.to_string(),
             phone: phone.to_string(),
+            first_name: None,
+            last_name: None,
+            middle_name: None,
+            date_of_birth: None,
+            gender: None,
+            status: "active".to_string(),
             email_verified: false,
             phone_verified: false,
             kyc_verified: false,
+            last_login_at: None,
+            email_verified_at: None,
+            phone_verified_at: None,
             created_at: now,
             updated_at: now,
         })
     }
 
     pub async fn find_by_id(&self, user_id: &str) -> AppResult<Option<User>> {
-        let row = sqlx::query(
-            "SELECT id, email, phone, email_verified, phone_verified, kyc_verified, created_at, updated_at FROM users WHERE id = ?",
-        )
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
+        let sql = format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?");
+        let row = sqlx::query(&sql)
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
 
         row.map(parse_user_row).transpose()
     }
 
     pub async fn find_by_email(&self, email: &str) -> AppResult<Option<User>> {
-        let row = sqlx::query(
-            "SELECT id, email, phone, email_verified, phone_verified, kyc_verified, created_at, updated_at FROM users WHERE email = ?",
-        )
-        .bind(email)
-        .fetch_optional(&self.pool)
-        .await?;
+        let sql = format!("SELECT {USER_COLUMNS} FROM users WHERE email = ?");
+        let row = sqlx::query(&sql)
+            .bind(email)
+            .fetch_optional(&self.pool)
+            .await?;
 
         row.map(parse_user_row).transpose()
     }
 
     pub async fn find_by_phone(&self, phone: &str) -> AppResult<Option<User>> {
-        let row = sqlx::query(
-            "SELECT id, email, phone, email_verified, phone_verified, kyc_verified, created_at, updated_at FROM users WHERE phone = ?",
-        )
-        .bind(phone)
-        .fetch_optional(&self.pool)
-        .await?;
+        let sql = format!("SELECT {USER_COLUMNS} FROM users WHERE phone = ?");
+        let row = sqlx::query(&sql)
+            .bind(phone)
+            .fetch_optional(&self.pool)
+            .await?;
 
         row.map(parse_user_row).transpose()
     }
@@ -124,7 +133,7 @@ impl UserRepo {
         expires_at: DateTime<Utc>,
     ) -> AppResult<()> {
         let now = Utc::now().to_rfc3339();
-        let id = Uuid::new_v4().to_string();
+        let id = new_id();
 
         let mut tx = self.pool.begin().await?;
         sqlx::query(
@@ -203,30 +212,46 @@ impl UserRepo {
 
         match purpose {
             OtpPurpose::EmailVerification => {
-                sqlx::query("UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?")
-                    .bind(&now_str)
-                    .bind(user_id)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query(
+                    "UPDATE users SET email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?",
+                )
+                .bind(&now_str)
+                .bind(&now_str)
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
             }
             OtpPurpose::PhoneVerification => {
-                sqlx::query("UPDATE users SET phone_verified = 1, updated_at = ? WHERE id = ?")
-                    .bind(&now_str)
-                    .bind(user_id)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query(
+                    "UPDATE users SET phone_verified = 1, phone_verified_at = COALESCE(phone_verified_at, ?), updated_at = ? WHERE id = ?",
+                )
+                .bind(&now_str)
+                .bind(&now_str)
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
             }
         }
 
-        let user_row = sqlx::query(
-            "SELECT id, email, phone, email_verified, phone_verified, kyc_verified, created_at, updated_at FROM users WHERE id = ?",
-        )
-        .bind(user_id)
-        .fetch_one(&mut *tx)
-        .await?;
+        let sql = format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?");
+        let user_row = sqlx::query(&sql).bind(user_id).fetch_one(&mut *tx).await?;
 
         tx.commit().await?;
         parse_user_row(user_row)
+    }
+
+    pub async fn mark_last_login(&self, user_id: &str) -> AppResult<User> {
+        let now_str = Utc::now().to_rfc3339();
+        sqlx::query("UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?")
+            .bind(&now_str)
+            .bind(&now_str)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+
+        self.find_by_id(user_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("user not found".to_string()))
     }
 
     pub async fn save_kyc_profile(
@@ -237,6 +262,7 @@ impl UserRepo {
     ) -> AppResult<KycProfile> {
         let now = Utc::now();
         let now_str = now.to_rfc3339();
+        let kyc_id = new_id();
 
         let mut tx = self.pool.begin().await?;
 
@@ -256,8 +282,8 @@ impl UserRepo {
         sqlx::query(
             r#"
             INSERT INTO kyc_profiles
-                (user_id, bvn_hash, bvn_last4, first_name, last_name, middle_name, date_of_birth, phone_number, gender, provider_reference, verified_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, user_id, bvn_hash, bvn_last4, first_name, last_name, middle_name, date_of_birth, phone_number, gender, provider_reference, verified_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 bvn_hash = excluded.bvn_hash,
                 bvn_last4 = excluded.bvn_last4,
@@ -271,6 +297,7 @@ impl UserRepo {
                 verified_at = excluded.verified_at
             "#,
         )
+        .bind(&kyc_id)
         .bind(user_id)
         .bind(bvn_hash)
         .bind(&details.bvn_last4)
@@ -285,15 +312,38 @@ impl UserRepo {
         .execute(&mut *tx)
         .await?;
 
-        sqlx::query("UPDATE users SET kyc_verified = 1, updated_at = ? WHERE id = ?")
-            .bind(&now_str)
+        sqlx::query(
+            r#"
+            UPDATE users SET
+                first_name = ?,
+                last_name = ?,
+                middle_name = ?,
+                date_of_birth = ?,
+                gender = ?,
+                kyc_verified = 1,
+                updated_at = ?
+            WHERE id = ?
+            "#,
+        )
+        .bind(&details.first_name)
+        .bind(&details.last_name)
+        .bind(&details.middle_name)
+        .bind(&details.date_of_birth)
+        .bind(&details.gender)
+        .bind(&now_str)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let stored_id: String = sqlx::query_scalar("SELECT id FROM kyc_profiles WHERE user_id = ?")
             .bind(user_id)
-            .execute(&mut *tx)
+            .fetch_one(&mut *tx)
             .await?;
 
         tx.commit().await?;
 
         Ok(KycProfile {
+            id: stored_id,
             user_id: user_id.to_string(),
             bvn_last4: details.bvn_last4.clone(),
             first_name: details.first_name.clone(),
@@ -310,7 +360,7 @@ impl UserRepo {
     pub async fn get_kyc_profile(&self, user_id: &str) -> AppResult<Option<KycProfile>> {
         let row = sqlx::query(
             r#"
-            SELECT user_id, bvn_last4, first_name, last_name, middle_name, date_of_birth, phone_number, gender, provider_reference, verified_at
+            SELECT id, user_id, bvn_last4, first_name, last_name, middle_name, date_of_birth, phone_number, gender, provider_reference, verified_at
             FROM kyc_profiles
             WHERE user_id = ?
             "#,
@@ -322,6 +372,7 @@ impl UserRepo {
         row.map(|r| {
             let verified_at: String = r.get("verified_at");
             Ok(KycProfile {
+                id: r.get("id"),
                 user_id: r.get("user_id"),
                 bvn_last4: r.get("bvn_last4"),
                 first_name: r.get("first_name"),
@@ -345,12 +396,28 @@ fn parse_user_row(row: sqlx::sqlite::SqliteRow) -> AppResult<User> {
         id: row.get("id"),
         email: row.get("email"),
         phone: row.get("phone"),
+        first_name: row.get("first_name"),
+        last_name: row.get("last_name"),
+        middle_name: row.get("middle_name"),
+        date_of_birth: row.get("date_of_birth"),
+        gender: row.get("gender"),
+        status: row.get("status"),
         email_verified: row.get::<i64, _>("email_verified") != 0,
         phone_verified: row.get::<i64, _>("phone_verified") != 0,
         kyc_verified: row.get::<i64, _>("kyc_verified") != 0,
+        last_login_at: parse_opt_ts(row.get("last_login_at"))?,
+        email_verified_at: parse_opt_ts(row.get("email_verified_at"))?,
+        phone_verified_at: parse_opt_ts(row.get("phone_verified_at"))?,
         created_at: parse_ts(&created_at)?,
         updated_at: parse_ts(&updated_at)?,
     })
+}
+
+fn parse_opt_ts(value: Option<String>) -> AppResult<Option<DateTime<Utc>>> {
+    match value {
+        Some(v) if !v.is_empty() => Ok(Some(parse_ts(&v)?)),
+        _ => Ok(None),
+    }
 }
 
 pub(crate) fn parse_ts(value: &str) -> AppResult<DateTime<Utc>> {

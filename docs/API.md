@@ -7,6 +7,7 @@ HTTP API for instant crypto-to-NGN conversion (zero crypto custody) and NGN bank
 - Successful responses are JSON
 - Every response includes an `x-request-id` header
 - CORS is permissive (`Access-Control-Allow-Origin: *`)
+- Primary IDs are 32-character lowercase hex UUIDs with no hyphens
 - Machine-readable contract: [`docs/openapi.yaml`](openapi.yaml)
 
 Import `docs/openapi.yaml` into Postman, Insomnia, or Swagger UI.
@@ -180,12 +181,21 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
 ```json
 {
   "user": {
-    "id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+    "id": "2e3446939e034af6bc3a6f66935ae147",
     "email": "user@example.com",
     "phone": "+2348012345678",
+    "first_name": null,
+    "last_name": null,
+    "middle_name": null,
+    "date_of_birth": null,
+    "gender": null,
+    "status": "active",
     "email_verified": false,
     "phone_verified": false,
     "kyc_verified": false,
+    "last_login_at": null,
+    "email_verified_at": null,
+    "phone_verified_at": null,
     "created_at": "2026-12-24T21:29:28.318194647Z",
     "updated_at": "2026-12-24T21:29:28.318194647Z"
   },
@@ -214,12 +224,21 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
 ```json
 {
   "user": {
-    "id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+    "id": "2e3446939e034af6bc3a6f66935ae147",
     "email": "user@example.com",
     "phone": "+2348012345678",
+    "first_name": null,
+    "last_name": null,
+    "middle_name": null,
+    "date_of_birth": null,
+    "gender": null,
+    "status": "active",
     "email_verified": true,
     "phone_verified": false,
     "kyc_verified": false,
+    "last_login_at": null,
+    "email_verified_at": "2026-12-24T21:29:34.510931242Z",
+    "phone_verified_at": null,
     "created_at": "2026-12-24T21:29:28.318194647Z",
     "updated_at": "2026-12-24T21:29:34.510931242Z"
   },
@@ -248,12 +267,21 @@ Email is trimmed and lowercased. Phone keeps digits and a leading `+`; length mu
 ```json
 {
   "user": {
-    "id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+    "id": "2e3446939e034af6bc3a6f66935ae147",
     "email": "user@example.com",
     "phone": "+2348012345678",
+    "first_name": null,
+    "last_name": null,
+    "middle_name": null,
+    "date_of_birth": null,
+    "gender": null,
+    "status": "active",
     "email_verified": true,
     "phone_verified": true,
     "kyc_verified": false,
+    "last_login_at": "2026-12-24T21:29:34.548705720Z",
+    "email_verified_at": "2026-12-24T21:29:34.510931242Z",
+    "phone_verified_at": "2026-12-24T21:29:34.548705720Z",
     "created_at": "2026-12-24T21:29:28.318194647Z",
     "updated_at": "2026-12-24T21:29:34.548705720Z"
   },
@@ -314,7 +342,7 @@ Common auth errors:
 
 ### `POST /api/v1/kyc/bvn`
 
-Looks up an 11-digit BVN and stores a keyed hash plus last 4 digits. Raw BVN is not stored. Email and phone must already be verified.
+Looks up an 11-digit BVN and stores a keyed hash plus last 4 digits. Raw BVN is not stored. On success, the user's `first_name`, `last_name`, `middle_name`, `date_of_birth`, and `gender` are copied onto the user record. Email and phone must already be verified.
 
 **Headers:** `Authorization: Bearer <token>`
 
@@ -335,7 +363,8 @@ Mock provider: any valid 11-digit BVN except `00000000000` succeeds. Persona is 
   "verified": true,
   "full_name": "Ibrahim Musa Suleiman",
   "profile": {
-    "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+    "id": "c1a2b3c4d5e6f708192a3b4c5d6e7f80",
+    "user_id": "2e3446939e034af6bc3a6f66935ae147",
     "bvn_last4": "7891",
     "first_name": "Ibrahim",
     "last_name": "Suleiman",
@@ -377,17 +406,27 @@ Mock provider: any valid 11-digit BVN except `00000000000` succeeds. Persona is 
 ```json
 {
   "user": {
-    "id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+    "id": "2e3446939e034af6bc3a6f66935ae147",
     "email": "user@example.com",
     "phone": "+2348012345678",
+    "first_name": "Ibrahim",
+    "last_name": "Suleiman",
+    "middle_name": "Musa",
+    "date_of_birth": "1991-02-22",
+    "gender": "Male",
+    "status": "active",
     "email_verified": true,
     "phone_verified": true,
     "kyc_verified": true,
+    "last_login_at": "2026-12-24T21:29:34.548705720Z",
+    "email_verified_at": "2026-12-24T21:29:34.510931242Z",
+    "phone_verified_at": "2026-12-24T21:29:34.548705720Z",
     "created_at": "2026-12-24T21:29:28.318194647Z",
     "updated_at": "2026-12-24T21:29:34.741997612Z"
   },
   "kyc_profile": {
-    "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+    "id": "c1a2b3c4d5e6f708192a3b4c5d6e7f80",
+    "user_id": "2e3446939e034af6bc3a6f66935ae147",
     "bvn_last4": "7891",
     "first_name": "Ibrahim",
     "last_name": "Suleiman",
@@ -418,8 +457,8 @@ Mock provider: any valid 11-digit BVN except `00000000000` succeeds. Persona is 
 
 ```json
 {
-  "entry_id": "09ca5374-275f-4e49-9cda-1ace796cce6d",
-  "transaction_id": "71351abf-b35a-4369-ac7f-343ee06f2b16",
+  "entry_id": "09ca5374275f4e499cda1ace796cce6d",
+  "transaction_id": "71351abfb35a4369ac7f343ee06f2b16",
   "tx_type": "crypto_deposit_credit",
   "direction": "credit",
   "amount_kobo": 15800000,
@@ -539,8 +578,8 @@ Requires KYC. Returns the existing address for the same user/asset/network if on
 
 ```json
 {
-  "id": "ae167516-1a18-48d7-a2c4-1266c0f4aa00",
-  "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+  "id": "ae1675161a1848d7a2c41266c0f4aa00",
+  "user_id": "2e3446939e034af6bc3a6f66935ae147",
   "asset": "USDT",
   "network": "TRC20",
   "address": "TDE0F015945491A00EDCDDF56E880F7AA8",
@@ -565,8 +604,8 @@ Requires KYC. Returns the existing address for the same user/asset/network if on
 {
   "addresses": [
     {
-      "id": "ae167516-1a18-48d7-a2c4-1266c0f4aa00",
-      "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+      "id": "ae1675161a1848d7a2c41266c0f4aa00",
+      "user_id": "2e3446939e034af6bc3a6f66935ae147",
       "asset": "USDT",
       "network": "TRC20",
       "address": "TDE0F015945491A00EDCDDF56E880F7AA8",
@@ -590,9 +629,9 @@ Returns up to 50 converted deposits, newest first.
 {
   "deposits": [
     {
-      "id": "d23dacd5-e47f-41b7-8b5f-a60e2fa5de00",
-      "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
-      "deposit_address_id": "ae167516-1a18-48d7-a2c4-1266c0f4aa00",
+      "id": "d23dacd5e47f41b78b5fa60e2fa5de00",
+      "user_id": "2e3446939e034af6bc3a6f66935ae147",
+      "deposit_address_id": "ae1675161a1848d7a2c41266c0f4aa00",
       "provider_event_id": "evt_usdt_001",
       "asset": "USDT",
       "network": "TRC20",
@@ -601,7 +640,7 @@ Returns up to 50 converted deposits, newest first.
       "rate_ngn_per_unit": "1580.00",
       "ngn_amount_kobo": 15800000,
       "ngn_amount": "158000.00",
-      "ledger_transaction_id": "71351abf-b35a-4369-ac7f-343ee06f2b16",
+      "ledger_transaction_id": "71351abfb35a4369ac7f343ee06f2b16",
       "status": "converted_and_credited",
       "created_at": "2026-12-24T21:29:43.443407301Z"
     }
@@ -635,9 +674,9 @@ Provider callback. Verifies `X-Webhook-Signature` with `CRYPTO_WEBHOOK_SECRET`, 
 ```json
 {
   "deposit": {
-    "id": "d23dacd5-e47f-41b7-8b5f-a60e2fa5de00",
-    "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
-    "deposit_address_id": "ae167516-1a18-48d7-a2c4-1266c0f4aa00",
+    "id": "d23dacd5e47f41b78b5fa60e2fa5de00",
+    "user_id": "2e3446939e034af6bc3a6f66935ae147",
+    "deposit_address_id": "ae1675161a1848d7a2c41266c0f4aa00",
     "provider_event_id": "evt_usdt_001",
     "asset": "USDT",
     "network": "TRC20",
@@ -646,7 +685,7 @@ Provider callback. Verifies `X-Webhook-Signature` with `CRYPTO_WEBHOOK_SECRET`, 
     "rate_ngn_per_unit": "1580.00",
     "ngn_amount_kobo": 15800000,
     "ngn_amount": "158000.00",
-    "ledger_transaction_id": "71351abf-b35a-4369-ac7f-343ee06f2b16",
+    "ledger_transaction_id": "71351abfb35a4369ac7f343ee06f2b16",
     "status": "converted_and_credited",
     "created_at": "2026-12-24T21:29:43.443407301Z"
   },
@@ -687,9 +726,9 @@ Development helper. Creates a deposit address if needed and credits NGN immediat
 ```json
 {
   "deposit": {
-    "id": "797577f6-886a-4ee2-abe2-5cbb55c29ccd",
-    "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
-    "deposit_address_id": "0620932a-55b9-486a-b750-bc62900f14f1",
+    "id": "797577f6886a4ee2abe25cbb55c29ccd",
+    "user_id": "2e3446939e034af6bc3a6f66935ae147",
+    "deposit_address_id": "0620932a55b9486ab750bc62900f14f1",
     "provider_event_id": "sim_evt_btc_001",
     "asset": "BTC",
     "network": "BITCOIN",
@@ -698,7 +737,7 @@ Development helper. Creates a deposit address if needed and credits NGN immediat
     "rate_ngn_per_unit": "145000000.00",
     "ngn_amount_kobo": 145000000,
     "ngn_amount": "1450000.00",
-    "ledger_transaction_id": "9e3767ac-153d-471c-9ab6-8cebbb7115e9",
+    "ledger_transaction_id": "9e3767ac153d471c9ab68cebbb7115e9",
     "status": "converted_and_credited",
     "created_at": "2026-12-24T21:29:43.529855984Z"
   },
@@ -806,8 +845,8 @@ Debits the user's NGN ledger and starts a bank transfer. Requires KYC. Minimum a
 ```json
 {
   "payout": {
-    "id": "d295900d-fc6a-45e5-85f2-6938ca634724",
-    "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+    "id": "d295900dfc6a45e585f26938ca634724",
+    "user_id": "2e3446939e034af6bc3a6f66935ae147",
     "idempotency_key": "payout-001",
     "bank_code": "058",
     "bank_name": "Guaranty Trust Bank (GTBank)",
@@ -819,7 +858,7 @@ Debits the user's NGN ledger and starts a bank transfer. Requires KYC. Minimum a
     "status": "processing",
     "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
     "failure_reason": null,
-    "debit_ledger_tx_id": "42f57d74-4f08-4b9e-81a5-2028a9d24478",
+    "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
     "reversal_ledger_tx_id": null,
     "created_at": "2026-12-24T21:29:43.681582155Z",
     "updated_at": "2026-12-24T21:29:43.682246455Z"
@@ -852,8 +891,8 @@ Returns up to 50 payouts for the authenticated user, newest first.
 {
   "payouts": [
     {
-      "id": "d295900d-fc6a-45e5-85f2-6938ca634724",
-      "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+      "id": "d295900dfc6a45e585f26938ca634724",
+      "user_id": "2e3446939e034af6bc3a6f66935ae147",
       "idempotency_key": "payout-001",
       "bank_code": "058",
       "bank_name": "Guaranty Trust Bank (GTBank)",
@@ -865,7 +904,7 @@ Returns up to 50 payouts for the authenticated user, newest first.
       "status": "settled",
       "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
       "failure_reason": null,
-      "debit_ledger_tx_id": "42f57d74-4f08-4b9e-81a5-2028a9d24478",
+      "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
       "reversal_ledger_tx_id": null,
       "created_at": "2026-12-24T21:29:43.681582155Z",
       "updated_at": "2026-12-24T21:29:43.955511824Z"
@@ -909,8 +948,8 @@ Provider callback. Verifies `X-Webhook-Signature` with `PAYOUT_WEBHOOK_SECRET`.
 
 ```json
 {
-  "id": "d295900d-fc6a-45e5-85f2-6938ca634724",
-  "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+  "id": "d295900dfc6a45e585f26938ca634724",
+  "user_id": "2e3446939e034af6bc3a6f66935ae147",
   "idempotency_key": "payout-001",
   "bank_code": "058",
   "bank_name": "Guaranty Trust Bank (GTBank)",
@@ -922,7 +961,7 @@ Provider callback. Verifies `X-Webhook-Signature` with `PAYOUT_WEBHOOK_SECRET`.
   "status": "settled",
   "provider_reference": "mock_nip_3c77175913914cafb575c01ba2f347b6",
   "failure_reason": null,
-  "debit_ledger_tx_id": "42f57d74-4f08-4b9e-81a5-2028a9d24478",
+  "debit_ledger_tx_id": "42f57d744f084b9e81a52028a9d24478",
   "reversal_ledger_tx_id": null,
   "created_at": "2026-12-24T21:29:43.681582155Z",
   "updated_at": "2026-12-24T21:29:43.955511824Z"
@@ -944,8 +983,8 @@ Provider callback. Verifies `X-Webhook-Signature` with `PAYOUT_WEBHOOK_SECRET`.
 
 ```json
 {
-  "id": "a7cff14e-4b6d-43e3-a1f5-761087652804",
-  "user_id": "2e344693-9e03-4af6-bc3a-6f66935ae147",
+  "id": "a7cff14e4b6d43e3a1f5761087652804",
+  "user_id": "2e3446939e034af6bc3a6f66935ae147",
   "idempotency_key": "payout-002",
   "bank_code": "044",
   "bank_name": "Access Bank",
@@ -957,8 +996,8 @@ Provider callback. Verifies `X-Webhook-Signature` with `PAYOUT_WEBHOOK_SECRET`.
   "status": "failed_reversed",
   "provider_reference": "mock_nip_f5f661d74ec44a5a9eefe145a3ea7bcd",
   "failure_reason": "Beneficiary bank timeout",
-  "debit_ledger_tx_id": "74dc6621-8609-44a9-b1bd-e605cc36fb04",
-  "reversal_ledger_tx_id": "15dc2ff5-3ea5-4ecf-97e4-475f5885e857",
+  "debit_ledger_tx_id": "74dc6621860944a9b1bde605cc36fb04",
+  "reversal_ledger_tx_id": "15dc2ff53ea54ecf97e4475f5885e857",
   "created_at": "2026-12-24T21:29:43.999193404Z",
   "updated_at": "2026-12-24T21:29:44.058912332Z"
 }

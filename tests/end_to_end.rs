@@ -6,6 +6,7 @@ use axum::{
 use crypto_ngn_backend::{
     build_router,
     config::AppConfig,
+    ids::is_hyphenless_uuid,
     providers::{mocks::compute_hmac_sha256_hex, ProviderRegistry},
     AppState,
 };
@@ -54,6 +55,14 @@ async fn send_json(
     (status, json)
 }
 
+fn assert_hyphenless_id(value: &Value) {
+    let id = value.as_str().expect("id should be a string");
+    assert!(
+        is_hyphenless_uuid(id),
+        "expected 32-char lowercase hex UUID without hyphens, got {id}"
+    );
+}
+
 #[tokio::test]
 async fn health_and_readiness_endpoints_work() {
     let (app, _) = setup_test_app().await;
@@ -95,8 +104,15 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "register failed: {reg_body}");
+    assert_hyphenless_id(&reg_body["user"]["id"]);
     assert_eq!(reg_body["user"]["email_verified"], false);
     assert_eq!(reg_body["user"]["phone_verified"], false);
+    assert_eq!(reg_body["user"]["status"], "active");
+    assert!(reg_body["user"]["first_name"].is_null());
+    assert!(reg_body["user"]["last_name"].is_null());
+    assert!(reg_body["user"]["last_login_at"].is_null());
+    assert!(reg_body["user"]["email_verified_at"].is_null());
+    assert!(reg_body["user"]["phone_verified_at"].is_null());
 
     // 2. Verify email OTP (should not issue JWT yet because phone is unverified)
     let email_otp = notifications
@@ -113,6 +129,8 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(email_ver["user"]["email_verified"], true);
+    assert!(email_ver["user"]["email_verified_at"].is_string());
+    assert!(email_ver["user"]["last_login_at"].is_null());
     assert!(email_ver["access_token"].is_null());
 
     // 3. Verify phone OTP -> should now issue JWT
@@ -130,6 +148,9 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(phone_ver["user"]["phone_verified"], true);
+    assert!(phone_ver["user"]["phone_verified_at"].is_string());
+    assert!(phone_ver["user"]["last_login_at"].is_string());
+    assert_eq!(phone_ver["user"]["status"], "active");
     let token = phone_ver["access_token"]
         .as_str()
         .expect("JWT access token should be returned once both email and phone are verified")
@@ -160,8 +181,18 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     .await;
     assert_eq!(status, StatusCode::OK, "BVN failed: {bvn_body}");
     assert_eq!(bvn_body["verified"], true);
+    assert_hyphenless_id(&bvn_body["profile"]["id"]);
+    assert_hyphenless_id(&bvn_body["profile"]["user_id"]);
     assert_eq!(bvn_body["profile"]["bvn_last4"], "7891");
     assert!(!bvn_body["full_name"].as_str().unwrap().is_empty());
+    assert!(!bvn_body["profile"]["first_name"]
+        .as_str()
+        .unwrap()
+        .is_empty());
+    assert!(!bvn_body["profile"]["last_name"]
+        .as_str()
+        .unwrap()
+        .is_empty());
 
     // 6. Check dashboard reflects KYC verified & 0.00 NGN balance
     let (status, dash) = send_json(
@@ -174,7 +205,17 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    assert_hyphenless_id(&dash["user"]["id"]);
     assert_eq!(dash["user"]["kyc_verified"], true);
+    assert_eq!(dash["user"]["status"], "active");
+    assert_eq!(
+        dash["user"]["first_name"],
+        bvn_body["profile"]["first_name"]
+    );
+    assert_eq!(dash["user"]["last_name"], bvn_body["profile"]["last_name"]);
+    assert!(dash["user"]["last_login_at"].is_string());
+    assert!(dash["user"]["email_verified_at"].is_string());
+    assert!(dash["user"]["phone_verified_at"].is_string());
     assert_eq!(dash["ngn_balance_kobo"], 0);
     assert_eq!(dash["ngn_balance"], "0.00");
     assert_eq!(
@@ -208,6 +249,8 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
+    assert_hyphenless_id(&addr_body["id"]);
+    assert_hyphenless_id(&addr_body["user_id"]);
     let deposit_address = addr_body["address"].as_str().unwrap().to_string();
     assert!(deposit_address.starts_with('T'));
 
@@ -250,6 +293,8 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     let wh_body: Value =
         serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(wh_body["idempotent_replay"], false);
+    assert_hyphenless_id(&wh_body["deposit"]["id"]);
+    assert_hyphenless_id(&wh_body["deposit"]["ledger_transaction_id"]);
     assert_eq!(wh_body["deposit"]["ngn_amount_kobo"], 15_800_000);
     assert_eq!(wh_body["deposit"]["status"], "converted_and_credited");
 
@@ -288,6 +333,8 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
             .len(),
         1
     );
+    assert_hyphenless_id(&dash_after_dep["recent_transactions"][0]["entry_id"]);
+    assert_hyphenless_id(&dash_after_dep["recent_transactions"][0]["transaction_id"]);
 
     // 11. List banks & resolve bank account
     let (status, banks_body) =
@@ -326,6 +373,8 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     assert_eq!(status, StatusCode::CREATED, "payout failed: {payout1}");
     assert_eq!(payout1["idempotent_replay"], false);
     assert_eq!(payout1["payout"]["status"], "processing");
+    assert_hyphenless_id(&payout1["payout"]["id"]);
+    assert_hyphenless_id(&payout1["payout"]["debit_ledger_tx_id"]);
     let payout1_id = payout1["payout"]["id"].as_str().unwrap().to_string();
     let payout1_ref = payout1["payout"]["provider_reference"]
         .as_str()
@@ -458,7 +507,8 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     let failed_payout: Value =
         serde_json::from_slice(&fail_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(failed_payout["status"], "failed_reversed");
-    assert!(failed_payout["reversal_ledger_tx_id"].is_string());
+    assert_hyphenless_id(&failed_payout["id"]);
+    assert_hyphenless_id(&failed_payout["reversal_ledger_tx_id"]);
 
     // Balance is restored back to 10,800,000 kobo (108,000.00 NGN)
     let (_, dash_final) = send_json(
@@ -487,6 +537,51 @@ async fn full_onboarding_bvn_crypto_deposit_and_ngn_payout_lifecycle() {
     .unwrap();
     assert_eq!(total_debits, total_credits);
     assert!(total_debits > 0);
+
+    // 18. Every stored primary ID is a hyphenless 32-char UUID.
+    let primary_ids: Vec<String> = sqlx::query_scalar(
+        r#"
+        SELECT id FROM users
+        UNION ALL SELECT id FROM otp_codes
+        UNION ALL SELECT id FROM kyc_profiles
+        UNION ALL SELECT id FROM ledger_accounts
+        UNION ALL SELECT id FROM ledger_transactions
+        UNION ALL SELECT id FROM ledger_entries
+        UNION ALL SELECT id FROM crypto_deposit_addresses
+        UNION ALL SELECT id FROM crypto_deposits
+        UNION ALL SELECT id FROM bank_payouts
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    assert!(!primary_ids.is_empty());
+    for id in primary_ids {
+        assert!(
+            is_hyphenless_uuid(&id),
+            "stored primary id is not a hyphenless UUID: {id}"
+        );
+    }
+
+    // 19. KYC profile endpoint returns the same populated user identity fields.
+    let (status, profile_body) = send_json(
+        &app,
+        Method::GET,
+        "/api/v1/kyc/profile",
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        profile_body["profile"]["first_name"],
+        dash["user"]["first_name"]
+    );
+    assert_eq!(
+        profile_body["profile"]["last_name"],
+        dash["user"]["last_name"]
+    );
 }
 
 #[tokio::test]
@@ -550,6 +645,7 @@ async fn dev_simulate_deposit_endpoint_works() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "simulate deposit failed: {sim}");
+    assert_hyphenless_id(&sim["deposit"]["id"]);
     assert_eq!(sim["deposit"]["ngn_amount_kobo"], 145_000_000);
     assert_eq!(sim["deposit"]["ngn_amount"], "1450000.00");
 }

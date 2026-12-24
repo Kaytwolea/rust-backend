@@ -68,16 +68,9 @@ impl AuthService {
             .verify_and_consume_otp(&user.id, OtpPurpose::EmailVerification, &code_hash)
             .await?;
 
-        let access_token = if updated.email_verified && updated.phone_verified {
-            Some(self.issue_jwt(&updated)?)
-        } else {
-            None
-        };
+        let (user, access_token) = self.maybe_issue_login(&updated).await?;
 
-        Ok(VerifyOtpResult {
-            user: updated,
-            access_token,
-        })
+        Ok(VerifyOtpResult { user, access_token })
     }
 
     pub async fn verify_phone(&self, phone: &str, code: &str) -> AppResult<VerifyOtpResult> {
@@ -94,16 +87,9 @@ impl AuthService {
             .verify_and_consume_otp(&user.id, OtpPurpose::PhoneVerification, &code_hash)
             .await?;
 
-        let access_token = if updated.email_verified && updated.phone_verified {
-            Some(self.issue_jwt(&updated)?)
-        } else {
-            None
-        };
+        let (user, access_token) = self.maybe_issue_login(&updated).await?;
 
-        Ok(VerifyOtpResult {
-            user: updated,
-            access_token,
-        })
+        Ok(VerifyOtpResult { user, access_token })
     }
 
     pub async fn resend_otp(
@@ -129,6 +115,16 @@ impl AuthService {
         .ok_or_else(|| AppError::NotFound("user not found".to_string()))?;
 
         self.send_otp(&user, purpose).await
+    }
+
+    async fn maybe_issue_login(&self, user: &User) -> AppResult<(User, Option<String>)> {
+        if user.email_verified && user.phone_verified {
+            let logged_in = self.users.mark_last_login(&user.id).await?;
+            let token = self.issue_jwt(&logged_in)?;
+            Ok((logged_in, Some(token)))
+        } else {
+            Ok((user.clone(), None))
+        }
     }
 
     pub fn issue_jwt(&self, user: &User) -> AppResult<String> {

@@ -5,9 +5,18 @@ CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY NOT NULL,
     email TEXT NOT NULL UNIQUE,
     phone TEXT NOT NULL UNIQUE,
+    first_name TEXT,
+    last_name TEXT,
+    middle_name TEXT,
+    date_of_birth TEXT,
+    gender TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
     email_verified INTEGER NOT NULL DEFAULT 0,
     phone_verified INTEGER NOT NULL DEFAULT 0,
     kyc_verified INTEGER NOT NULL DEFAULT 0,
+    last_login_at TEXT,
+    email_verified_at TEXT,
+    phone_verified_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -25,7 +34,8 @@ CREATE TABLE IF NOT EXISTS otp_codes (
 CREATE INDEX IF NOT EXISTS idx_otp_codes_lookup ON otp_codes(user_id, purpose, consumed_at);
 
 CREATE TABLE IF NOT EXISTS kyc_profiles (
-    user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     bvn_hash TEXT NOT NULL UNIQUE,
     bvn_last4 TEXT NOT NULL,
     first_name TEXT NOT NULL,

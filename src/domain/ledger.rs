@@ -1,12 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-pub const SYS_CRYPTO_OFFRAMP_CLEARING: &str = "sys:crypto_offramp_clearing";
-pub const SYS_BANK_PAYOUT_CLEARING: &str = "sys:bank_payout_clearing";
-
-pub fn user_ngn_account_id(user_id: &str) -> String {
-    format!("user:{user_id}:ngn")
-}
+/// Stable hyphenless 32-char IDs for system clearing accounts.
+pub const SYS_CRYPTO_OFFRAMP_CLEARING: &str = "00000000000000000000000000000001";
+pub const SYS_BANK_PAYOUT_CLEARING: &str = "00000000000000000000000000000002";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

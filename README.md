@@ -12,7 +12,7 @@ OpenAPI 3.0 spec (Postman / Insomnia / Swagger UI): [`docs/openapi.yaml`](docs/o
 ## Core Guarantees
 
 - **Zero Crypto Custody**: Incoming crypto deposits (BTC, ETH, USDT-TRC20, USDT-ERC20, USDC-SOL, SOL) are converted straight into NGN on arrival and credited to the user's NGN ledger account. The system never stores crypto balances.
-- **Double-Entry NGN Accounting**: All NGN amounts are stored as integer **kobo** (`i64`, 1 NGN = 100 kobo) — never floats. Every credit, debit, and failure reversal writes balanced debit/credit rows in `ledger_entries` against system clearing accounts (`sys:crypto_offramp_clearing`, `sys:bank_payout_clearing`).
+- **Double-Entry NGN Accounting**: All NGN amounts are stored as integer **kobo** (`i64`, 1 NGN = 100 kobo) — never floats. Every credit, debit, and failure reversal writes balanced debit/credit rows in `ledger_entries` against system clearing accounts. Primary IDs are 32-character hyphenless UUIDs.
 - **Idempotency & Concurrency Safety**:
   - Crypto deposit webhooks are idempotent on `provider_event_id`.
   - Bank payouts are idempotent on `Idempotency-Key` (header or body).

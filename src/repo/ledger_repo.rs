@@ -1,16 +1,15 @@
 use chrono::Utc;
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
-use uuid::Uuid;
 
 use crate::{
     domain::{
         ledger::{
-            user_ngn_account_id, LedgerEntryView, LedgerTxType, SYS_BANK_PAYOUT_CLEARING,
-            SYS_CRYPTO_OFFRAMP_CLEARING,
+            LedgerEntryView, LedgerTxType, SYS_BANK_PAYOUT_CLEARING, SYS_CRYPTO_OFFRAMP_CLEARING,
         },
         money::Kobo,
     },
     error::{AppError, AppResult},
+    ids::new_id,
     repo::user_repo::parse_ts,
 };
 
@@ -25,12 +24,13 @@ impl LedgerRepo {
     }
 
     pub async fn get_user_balance_kobo(&self, user_id: &str) -> AppResult<i64> {
-        let acct_id = user_ngn_account_id(user_id);
-        let row = sqlx::query("SELECT balance_kobo FROM ledger_accounts WHERE id = ?")
-            .bind(&acct_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| AppError::NotFound("user NGN ledger account not found".to_string()))?;
+        let row = sqlx::query(
+            "SELECT balance_kobo FROM ledger_accounts WHERE user_id = ? AND account_type = 'user_ngn'",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| AppError::NotFound("user NGN ledger account not found".to_string()))?;
 
         Ok(row.get("balance_kobo"))
     }
@@ -40,7 +40,6 @@ impl LedgerRepo {
         user_id: &str,
         limit: i64,
     ) -> AppResult<Vec<LedgerEntryView>> {
-        let acct_id = user_ngn_account_id(user_id);
         let rows = sqlx::query(
             r#"
             SELECT
@@ -54,12 +53,13 @@ impl LedgerRepo {
                 e.created_at
             FROM ledger_entries e
             INNER JOIN ledger_transactions t ON t.id = e.transaction_id
-            WHERE e.account_id = ?
+            INNER JOIN ledger_accounts a ON a.id = e.account_id
+            WHERE a.user_id = ? AND a.account_type = 'user_ngn'
             ORDER BY e.created_at DESC
             LIMIT ?
             "#,
         )
-        .bind(&acct_id)
+        .bind(user_id)
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
@@ -84,6 +84,16 @@ impl LedgerRepo {
     }
 }
 
+async fn user_ngn_account_id(tx: &mut Transaction<'_, Sqlite>, user_id: &str) -> AppResult<String> {
+    sqlx::query_scalar(
+        "SELECT id FROM ledger_accounts WHERE user_id = ? AND account_type = 'user_ngn'",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound("user NGN ledger account not found".to_string()))
+}
+
 /// Posts a balanced double-entry credit to a user's NGN account from the crypto off-ramp clearing account.
 pub(crate) async fn post_crypto_deposit_credit_tx(
     tx: &mut Transaction<'_, Sqlite>,
@@ -99,9 +109,9 @@ pub(crate) async fn post_crypto_deposit_credit_tx(
         ));
     }
 
-    let user_acct = user_ngn_account_id(user_id);
+    let user_acct = user_ngn_account_id(tx, user_id).await?;
     let now = Utc::now().to_rfc3339();
-    let tx_id = Uuid::new_v4().to_string();
+    let tx_id = new_id();
 
     insert_ledger_tx(
         tx,
@@ -168,9 +178,9 @@ pub(crate) async fn post_bank_payout_debit_tx(
         ));
     }
 
-    let user_acct = user_ngn_account_id(user_id);
+    let user_acct = user_ngn_account_id(tx, user_id).await?;
     let now = Utc::now().to_rfc3339();
-    let tx_id = Uuid::new_v4().to_string();
+    let tx_id = new_id();
 
     let updated = sqlx::query(
         "UPDATE ledger_accounts SET balance_kobo = balance_kobo - ?, updated_at = ? WHERE id = ? AND balance_kobo >= ?",
@@ -231,9 +241,9 @@ pub(crate) async fn post_bank_payout_reversal_tx(
     description: &str,
     amount_kobo: i64,
 ) -> AppResult<String> {
-    let user_acct = user_ngn_account_id(user_id);
+    let user_acct = user_ngn_account_id(tx, user_id).await?;
     let now = Utc::now().to_rfc3339();
-    let tx_id = Uuid::new_v4().to_string();
+    let tx_id = new_id();
 
     insert_ledger_tx(
         tx,
@@ -318,7 +328,7 @@ async fn insert_entry(
         VALUES (?, ?, ?, ?, ?, ?)
         "#,
     )
-    .bind(Uuid::new_v4().to_string())
+    .bind(new_id())
     .bind(tx_id)
     .bind(account_id)
     .bind(direction)

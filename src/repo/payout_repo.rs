@@ -1,6 +1,5 @@
 use chrono::Utc;
 use sqlx::{Row, SqlitePool};
-use uuid::Uuid;
 
 use crate::{
     domain::{
@@ -8,6 +7,7 @@ use crate::{
         payout::{BankPayout, PayoutStatus},
     },
     error::{AppError, AppResult},
+    ids::new_id,
     repo::{
         ledger_repo::{post_bank_payout_debit_tx, post_bank_payout_reversal_tx},
         user_repo::parse_ts,
@@ -66,7 +66,7 @@ impl PayoutRepo {
             return Ok((existing, true));
         }
 
-        let payout_id = Uuid::new_v4().to_string();
+        let payout_id = new_id();
         let ledger_idem_key = format!("payout_debit:{}", params.idempotency_key);
         let description = format!(
             "NGN payout to {} ({} - {})",

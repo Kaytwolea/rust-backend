@@ -4,6 +4,9 @@ A scalable, best-practices Rust backend for **instant crypto-to-NGN conversion (
 
 Every external dependency (Email OTP, SMS OTP, BVN KYC, Crypto Off-Ramp, NGN Bank Payouts) is abstracted behind an async Rust trait in `src/providers/traits.rs`, with realistic deterministic mock implementations in `src/providers/mocks.rs`.
 
+API reference: [`docs/API.md`](docs/API.md)  
+OpenAPI 3.0 spec (Postman / Insomnia / Swagger UI): [`docs/openapi.yaml`](docs/openapi.yaml)
+
 ---
 
 ## Core Guarantees
@@ -35,10 +38,202 @@ src/
 ├── repo/                 # SQLx repositories (users, double-entry ledger, crypto, payouts)
 ├── services/             # Business logic (auth, kyc, dashboard, deposits, payouts)
 └── api/                  # Axum router, JWT extractor, DTOs, middleware, route handlers
+docs/
+├── API.md                # Human-readable endpoint documentation
+└── openapi.yaml          # OpenAPI 3.0 specification
 migrations/               # SQLite migrations (auto-applied on startup & tests)
 migrations_postgres/      # Production PostgreSQL equivalent schema
 tests/end_to_end.rs       # Full HTTP end-to-end integration tests
 ```
+
+The running server currently uses **SQLite** (`DATABASE_URL=sqlite://crypto_ngn.db?mode=rwc`). SQLite is a full relational database: the schema includes users, OTPs, KYC, the double-entry ledger, deposits, and payouts. `migrations_postgres/` is the production PostgreSQL equivalent; the application is not wired to Postgres yet.
+
+---
+
+## Run on your PC
+
+These steps start the API on Windows, macOS, or Linux. You need Git, a C compiler toolchain, and current stable Rust.
+
+### 1. Install Git
+
+- **Windows:** install [Git for Windows](https://git-scm.com/download/win), then open **PowerShell**.
+- **macOS:** `xcode-select --install` (includes Git), or install Git from [git-scm.com](https://git-scm.com/download/mac).
+- **Linux (Debian/Ubuntu):** `sudo apt update && sudo apt install -y git curl build-essential pkg-config`
+
+### 2. Install Rust and Cargo with rustup
+
+Use current stable Rust. Older toolchains (for example 1.83) cannot compile some current crate releases.
+
+**Windows (PowerShell)**
+
+1. Download and run [rustup-init.exe](https://win.rustup.rs/x86_64), or:
+   ```powershell
+   winget install --id Rustlang.Rustup
+   ```
+2. Accept the default install.
+3. Close PowerShell and open a new window so `PATH` includes `%USERPROFILE%\.cargo\bin`.
+4. Confirm:
+   ```powershell
+   rustc --version
+   cargo --version
+   ```
+
+If the linker is missing, install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload.
+
+**macOS (Terminal)**
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+rustc --version
+cargo --version
+```
+
+**Linux (Terminal)**
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+rustc --version
+cargo --version
+```
+
+### 3. Clone the repository
+
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/Kaytwolea/rust-backend.git
+cd rust-backend
+```
+
+**macOS / Linux**
+
+```bash
+git clone https://github.com/Kaytwolea/rust-backend.git
+cd rust-backend
+```
+
+### 4. Copy and configure `.env`
+
+**Windows (PowerShell)**
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+**macOS / Linux**
+
+```bash
+cp .env.example .env
+nano .env   # or your editor of choice
+```
+
+Default local values:
+
+| Variable | Purpose |
+| --- | --- |
+| `HOST` / `PORT` | Bind address. Default `0.0.0.0:8080`. |
+| `DATABASE_URL` | SQLite file. Default `sqlite://crypto_ngn.db?mode=rwc`. |
+| `JWT_SECRET` | HMAC secret for access tokens. Change this outside local development. |
+| `JWT_TTL_SECONDS` | Token lifetime. Default `86400`. |
+| `CRYPTO_WEBHOOK_SECRET` | HMAC secret for `X-Webhook-Signature` on crypto deposit webhooks. |
+| `PAYOUT_WEBHOOK_SECRET` | HMAC secret for `X-Webhook-Signature` on bank payout webhooks. |
+| `OTP_TTL_SECONDS` | OTP lifetime. Default `600`. |
+| `ALLOW_DEV_ENDPOINTS` | Enables `POST /api/v1/dev/simulate-deposit`. Keep `true` locally. |
+| `RUST_LOG` | Log filter. Mock OTP codes are printed at `info`. |
+
+SQLite migrations run automatically on startup. You do not need a separate database server for local use.
+
+### 5. Run the server
+
+From the repository root, on every platform:
+
+```bash
+cargo run
+```
+
+The first compile downloads crates and can take a few minutes. When it is ready you should see:
+
+```text
+starting crypto-ngn-backend server addr=0.0.0.0:8080
+```
+
+Leave this terminal open while you use the API.
+
+### 6. Check `/health`
+
+Open a second terminal.
+
+**Windows (PowerShell)**
+
+```powershell
+Invoke-RestMethod http://localhost:8080/health
+Invoke-RestMethod http://localhost:8080/ready
+```
+
+**macOS / Linux**
+
+```bash
+curl -s http://localhost:8080/health
+curl -s http://localhost:8080/ready
+```
+
+Expected health body:
+
+```json
+{ "status": "ok", "service": "crypto-ngn-backend" }
+```
+
+`/ready` returns `"status": "ready"` when SQLite is reachable.
+
+### 7. Run tests
+
+Stop the server first if you want a clean terminal, or use another terminal:
+
+```bash
+cargo test
+```
+
+This runs unit tests and the HTTP end-to-end suite in `tests/end_to_end.rs` against an in-memory SQLite database.
+
+Optional extra checks:
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
+
+### 8. Run with Docker
+
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows/macOS) or Docker Engine + Compose (Linux). Then from the repository root:
+
+```bash
+docker compose up --build
+```
+
+The API listens on `http://localhost:8080`. Compose uses `.env.example` and stores the SQLite file in the `api_data` volume.
+
+Check health:
+
+```bash
+curl -s http://localhost:8080/health
+```
+
+Stop with `Ctrl+C`, or `docker compose down`.
+
+A Postgres container is available behind the `postgres` Compose profile (`docker compose --profile postgres up`) for schema work with `migrations_postgres/`. The API process still uses SQLite until Postgres support is wired in.
+
+### 9. Call the API
+
+- Human docs: [`docs/API.md`](docs/API.md)
+- Importable spec: [`docs/openapi.yaml`](docs/openapi.yaml)
+
+In Postman or Insomnia: **Import** → choose `docs/openapi.yaml`.  
+In Swagger UI: load the same file, or paste its contents.
+
+Mock OTP codes appear in the server logs after register / resend.
 
 ---
 
@@ -55,22 +250,9 @@ tests/end_to_end.rs       # Full HTTP end-to-end integration tests
 
 ---
 
-## Running Locally & Testing
-
-```bash
-# Run formatting check, clippy lints, and full integration tests
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-
-# Run the server locally (SQLite file DB)
-cp .env.example .env
-cargo run
-```
-
----
-
 ## API Endpoints
+
+Full request/response examples, headers, and error codes are in [`docs/API.md`](docs/API.md).
 
 ### Health
 - `GET /health` — Liveness probe
@@ -148,3 +330,5 @@ curl -s -X POST http://localhost:8080/api/v1/payouts \
   -H "Content-Type: application/json" \
   -d '{"bank_code":"058","account_number":"0123456789","amount_kobo":5000000,"narration":"Transfer"}' | jq
 ```
+
+On Windows PowerShell, replace `curl` with `curl.exe` if `curl` is aliased to `Invoke-WebRequest`, and use `ConvertFrom-Json` instead of `jq` if needed.
